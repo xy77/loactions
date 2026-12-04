@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Yuan 定位" />
-  <title>Yuan · 定位与远程控制</title>
+  <title>Yuan · 多设备定位与远程控制</title>
   <style>
     :root {
       --bg: #f4f6f9;
@@ -47,10 +47,10 @@
 
     .top-bar {
       padding-top: calc(10px + var(--safe-top));
-      padding-left: 14px;
-      padding-right: 14px;
+      padding-left: 12px;
+      padding-right: 12px;
       padding-bottom: 10px;
-      background: rgba(255, 255, 255, 0.94);
+      background: rgba(255, 255, 255, 0.95);
       backdrop-filter: blur(12px);
       border-bottom: 1px solid var(--line);
       display: flex;
@@ -60,12 +60,12 @@
       z-index: 20;
     }
 
-    .top-title {
-      font-size: 16px;
-      font-weight: 700;
+    .device-switcher {
       display: flex;
       align-items: center;
       gap: 8px;
+      flex: 1;
+      min-width: 0;
     }
 
     .dot {
@@ -73,22 +73,35 @@
       height: 9px;
       border-radius: 50%;
       background: var(--ok);
-      display: inline-block;
+      flex-shrink: 0;
     }
 
     .dot.offline {
       background: #9ca3af;
     }
 
+    .device-select {
+      width: 100%;
+      max-width: 220px;
+      padding: 6px 10px;
+      font-size: 13px;
+      font-weight: 700;
+      border-radius: 10px;
+      border: 1px solid #d1d5db;
+      background: #fff;
+      color: var(--text);
+    }
+
     .top-actions {
       display: flex;
-      gap: 8px;
+      gap: 6px;
+      flex-shrink: 0;
     }
 
     .btn {
       border: none;
       border-radius: 10px;
-      padding: 8px 12px;
+      padding: 8px 11px;
       font-size: 13px;
       font-weight: 600;
       cursor: pointer;
@@ -350,9 +363,11 @@
 
   <div class="app-shell">
     <header class="top-bar">
-      <div class="top-title">
+      <div class="device-switcher">
         <span id="onlineDot" class="dot offline"></span>
-        <span>Yuan 定位</span>
+        <select id="selDevice" class="device-select" aria-label="选择设备">
+          <option value="">暂无已接入设备</option>
+        </select>
       </div>
       <div class="top-actions">
         <button id="btnLocateNow" class="btn btn-primary" type="button">立即刷新</button>
@@ -405,12 +420,22 @@
   <div id="adminModal" class="modal-backdrop">
     <div class="modal-box">
       <div class="modal-header">
-        <div class="modal-title">远程控制与设备设置</div>
+        <div class="modal-title">设备控制与系统设置</div>
         <button id="btnCloseAdmin" class="btn btn-ghost" type="button">关闭</button>
       </div>
 
       <div class="section-card">
-        <div class="section-title">运行周期与桌面图标</div>
+        <div class="section-title">当前设备策略与权限（针对上方所选设备）</div>
+        <div class="form-grid">
+          <div class="form-item">
+            <label class="form-label" for="inpAlias">设备备注名</label>
+            <input id="inpAlias" type="text" placeholder="如：主力备用机" />
+          </div>
+          <div class="form-item">
+            <label class="form-label" for="inpRetentionDays">轨迹保留天数 (1~90)</label>
+            <input id="inpRetentionDays" type="number" min="1" max="90" />
+          </div>
+        </div>
         <div class="form-grid">
           <div class="form-item">
             <label class="form-label" for="inpPollSec">心跳间隔 (秒, 5~3600)</label>
@@ -421,15 +446,15 @@
             <input id="inpReportMin" type="number" min="1" max="1440" />
           </div>
         </div>
-        <div class="form-item">
-          <label class="form-label" for="inpRetentionDays">轨迹保留天数 (1~90)</label>
-          <input id="inpRetentionDays" type="number" min="1" max="90" />
-        </div>
         <div class="switch-row">
-          <span class="form-label" style="margin:0;">安卓桌面图标显示 (show_icon)</span>
+          <span class="form-label" style="margin:0;">桌面图标可见 (show_icon)</span>
           <input id="chkShowIcon" class="switch-input" type="checkbox" />
         </div>
-        <button id="btnSaveConfig" class="btn btn-primary" type="button" style="width:100%; margin-top:8px;">保存运行配置</button>
+        <div class="switch-row">
+          <span class="form-label" style="margin:0;">允许卸载应用 (Device Owner 防卸载控制)</span>
+          <input id="chkAllowUninstall" class="switch-input" type="checkbox" />
+        </div>
+        <button id="btnSaveConfig" class="btn btn-primary" type="button" style="width:100%; margin-top:8px;">保存当前设备配置</button>
       </div>
 
       <div class="section-card">
@@ -456,7 +481,7 @@
       </div>
 
       <div class="section-card">
-        <div class="section-title">设备密钥与超级管理员动态退出码</div>
+        <div class="section-title">全局设备密钥与超级管理员动态退出码</div>
         <div class="form-item">
           <label class="form-label">DEVICE_SECRET</label>
           <div style="display:flex; gap:8px;">
@@ -471,7 +496,7 @@
       </div>
 
       <div class="section-card">
-        <div class="section-title">本机浏览器端点与高德配置（已登录后可覆盖）</div>
+        <div class="section-title">本机浏览器端点与高德配置</div>
         <div class="form-item">
           <label class="form-label" for="cfgApiUrl">uniCloud 云函数 URL</label>
           <input id="cfgApiUrl" type="url" />
@@ -490,7 +515,7 @@
       </div>
 
       <div class="section-card">
-        <div class="section-title">修改管理密码（修改后所有设备/会话强制重登）</div>
+        <div class="section-title">修改管理密码（修改后所有会话强制重登）</div>
         <div class="form-grid">
           <div class="form-item">
             <label class="form-label" for="inpOldPwd">当前密码</label>
@@ -517,11 +542,15 @@
       apiUrl: "yuan_mdm_api_url",
       amapKey: "yuan_mdm_amap_key",
       amapSec: "yuan_mdm_amap_sec",
-      token: "yuan_mdm_admin_token"
+      token: "yuan_mdm_admin_token",
+      selectedDeviceId: "yuan_mdm_selected_device_id"
     };
 
     const state = {
       token: localStorage.getItem(STORAGE_KEYS.token) || "",
+      selectedDeviceId: localStorage.getItem(STORAGE_KEYS.selectedDeviceId) || "",
+      devices: [],
+      global: null,
       config: null,
       latestLocation: null,
       latestGcj: null,
@@ -596,13 +625,26 @@
         payload.token = state.token;
       }
 
-      const resp = await fetch(urlObj.toString(), {
-        method: "POST",
-        headers: {
-          "Content-Type": "text/plain;charset=UTF-8"
-        },
-        body: JSON.stringify(payload)
-      });
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15000);
+      let resp;
+      try {
+        resp = await fetch(urlObj.toString(), {
+          method: "POST",
+          headers: {
+            "Content-Type": "text/plain;charset=UTF-8"
+          },
+          body: JSON.stringify(payload),
+          signal: controller.signal
+        });
+      } catch (err) {
+        if (err.name === "AbortError") {
+          throw new Error("连接云函数超时（15s），请检查网络");
+        }
+        throw err;
+      } finally {
+        clearTimeout(timer);
+      }
 
       const rawText = await resp.text();
       let json = {};
@@ -628,6 +670,30 @@
         throw new Error(json.message || `请求失败 (${statusCode})`);
       }
       return json.data;
+    }
+
+    function renderDeviceSelector(devices, currentDeviceId) {
+      const sel = document.getElementById("selDevice");
+      sel.innerHTML = "";
+      if (!Array.isArray(devices) || devices.length === 0) {
+        const opt = document.createElement("option");
+        opt.value = "";
+        opt.textContent = "暂无已接入设备";
+        sel.appendChild(opt);
+        return;
+      }
+      devices.forEach((d) => {
+        const opt = document.createElement("option");
+        opt.value = d.device_id;
+        const label = d.alias ? `${d.alias} (${d.device_name})` : d.device_name;
+        const ageSec = Math.floor((Date.now() - Number(d.last_seen_at || 0)) / 1000);
+        const online = ageSec <= Math.max(120, Number(d.poll_interval_sec || 30) * 3);
+        opt.textContent = `${online ? "●" : "○"} ${label}`;
+        if (d.device_id === currentDeviceId) {
+          opt.selected = true;
+        }
+        sel.appendChild(opt);
+      });
     }
 
     function loadAmapIfNeeded() {
@@ -729,20 +795,33 @@
       const tvAddress = document.getElementById("tvAddress");
       const tvCoord = document.getElementById("tvCoord");
 
-      if (!latest) {
-        dot.classList.add("offline");
-        pillTime.textContent = "暂无定位";
-        tvAddress.textContent = "设备尚未上报任何坐标";
-        tvCoord.textContent = "WGS-84: --, -- · GCJ-02: --, --";
-        return;
-      }
-
-      const ageSec = Math.max(0, Math.floor((Date.now() - Number(latest.timestamp || 0)) / 1000));
+      const lastSeen = Number(state.config?.last_seen_at || latest?.timestamp || 0);
+      const ageSec = lastSeen > 0 ? Math.max(0, Math.floor((Date.now() - lastSeen) / 1000)) : 999999;
       const onlineThreshold = Math.max(120, Number(state.config?.poll_interval_sec || 30) * 3);
       if (ageSec <= onlineThreshold) {
         dot.classList.remove("offline");
       } else {
         dot.classList.add("offline");
+      }
+
+      if (!latest) {
+        pillTime.textContent = state.config ? "在线待上报" : "暂无设备";
+        pillBattery.textContent = "电量: --";
+        pillAccuracy.textContent = "精度: --";
+        pillVersion.textContent = "版本: --";
+        tvAddress.textContent = state.config
+          ? "该设备已接入，点击右上角「立即刷新」采集位置"
+          : "请先在安卓设备安装 Yuan 并配置密钥";
+        tvCoord.textContent = "WGS-84: --, -- · GCJ-02: --, --";
+        if (state.marker && state.map) {
+          state.map.remove(state.marker);
+          state.marker = null;
+        }
+        if (state.polyline && state.map) {
+          state.map.remove(state.polyline);
+          state.polyline = null;
+        }
+        return;
       }
 
       pillTime.textContent = `${formatTime(latest.timestamp)} (${latest.trigger_type === "manual" ? "手动" : "定时"})`;
@@ -807,12 +886,24 @@
       }
       const hours = Number(document.getElementById("selHours").value || 24);
       const data = await apiRequest("admin_dashboard", {
-        body: { hours, limit: 800 }
+        body: {
+          device_id: state.selectedDeviceId,
+          hours,
+          limit: 800
+        }
       });
+
+      state.devices = data.devices || [];
+      state.selectedDeviceId = data.current_device_id || "";
+      if (state.selectedDeviceId) {
+        localStorage.setItem(STORAGE_KEYS.selectedDeviceId, state.selectedDeviceId);
+      }
+      state.global = data.global || {};
       state.config = data.config;
       state.latestLocation = data.latest_location;
       state.locations = data.locations || [];
 
+      renderDeviceSelector(state.devices, state.selectedDeviceId);
       await renderMapAndCards(state.latestLocation, state.locations);
       if (focusLatest && state.latestGcj && state.map) {
         state.map.setZoomAndCenter(16, [state.latestGcj.lng, state.latestGcj.lat]);
@@ -848,22 +939,25 @@
 
     async function openAdminModal() {
       const data = await refreshDashboard({ focusLatest: false });
-      if (!data || !data.config) return;
-      const c = data.config;
+      if (!data) return;
+      const c = data.config || {};
+      const g = data.global || {};
       const env = getEnvConfig();
 
-      document.getElementById("inpPollSec").value = c.poll_interval_sec;
-      document.getElementById("inpReportMin").value = c.report_interval_min;
-      document.getElementById("inpRetentionDays").value = c.history_retention_days;
-      document.getElementById("chkShowIcon").checked = Boolean(c.show_icon);
+      document.getElementById("inpAlias").value = c.alias || "";
+      document.getElementById("inpPollSec").value = c.poll_interval_sec ?? 30;
+      document.getElementById("inpReportMin").value = c.report_interval_min ?? 15;
+      document.getElementById("inpRetentionDays").value = c.history_retention_days ?? 30;
+      document.getElementById("chkShowIcon").checked = c.show_icon !== false;
+      document.getElementById("chkAllowUninstall").checked = Boolean(c.allow_uninstall);
 
-      document.getElementById("inpVerCode").value = c.latest_version_code;
+      document.getElementById("inpVerCode").value = c.latest_version_code ?? 1;
       document.getElementById("inpVerName").value = c.latest_version_name || "";
       document.getElementById("inpApkUrl").value = c.apk_download_url || "";
       document.getElementById("inpUpdateNote").value = c.update_note || "";
 
-      document.getElementById("txtDeviceSecret").value = c.device_secret || "";
-      await renderEscapeCodeInfo(c.device_secret || "");
+      document.getElementById("txtDeviceSecret").value = g.device_secret || "";
+      await renderEscapeCodeInfo(g.device_secret || "");
 
       document.getElementById("cfgApiUrl").value = env.apiUrl;
       document.getElementById("cfgAmapKey").value = env.amapKey;
@@ -873,6 +967,12 @@
       document.getElementById("inpNewPwd").value = "";
       document.getElementById("adminModal").classList.add("show");
     }
+
+    document.getElementById("selDevice").addEventListener("change", async (e) => {
+      state.selectedDeviceId = e.target.value;
+      localStorage.setItem(STORAGE_KEYS.selectedDeviceId, state.selectedDeviceId);
+      await refreshDashboard({ focusLatest: true });
+    });
 
     document.getElementById("btnLogin").addEventListener("click", async () => {
       const password = document.getElementById("loginPassword").value;
@@ -905,12 +1005,18 @@
         openLoginModal();
         return;
       }
+      if (!state.selectedDeviceId) {
+        showToast("暂无可选设备");
+        return;
+      }
       btn.disabled = true;
       btn.textContent = "定位中...";
 
       const prevTs = Number(state.latestLocation?.timestamp || 0);
       try {
-        await apiRequest("admin_trigger_locate", { body: {} });
+        await apiRequest("admin_trigger_locate", {
+          body: { device_id: state.selectedDeviceId }
+        });
         showToast("已下发立即定位指令，等待设备上报...");
         const deadline = Date.now() + 30_000;
         let updated = false;
@@ -979,16 +1085,23 @@
     });
 
     document.getElementById("btnSaveConfig").addEventListener("click", async () => {
+      if (!state.selectedDeviceId) {
+        showToast("当前无选中设备");
+        return;
+      }
       try {
         await apiRequest("admin_update_config", {
           body: {
+            device_id: state.selectedDeviceId,
+            alias: document.getElementById("inpAlias").value.trim(),
             poll_interval_sec: Number(document.getElementById("inpPollSec").value),
             report_interval_min: Number(document.getElementById("inpReportMin").value),
             history_retention_days: Number(document.getElementById("inpRetentionDays").value),
-            show_icon: Boolean(document.getElementById("chkShowIcon").checked)
+            show_icon: Boolean(document.getElementById("chkShowIcon").checked),
+            allow_uninstall: Boolean(document.getElementById("chkAllowUninstall").checked)
           }
         });
-        showToast("运行配置已保存");
+        showToast("设备配置已保存，下个心跳周期生效");
         await refreshDashboard({ focusLatest: false });
       } catch (err) {
         if (err.message !== "UNAUTHORIZED") showToast(err.message);
@@ -996,9 +1109,14 @@
     });
 
     document.getElementById("btnPublishUpdate").addEventListener("click", async () => {
+      if (!state.selectedDeviceId) {
+        showToast("当前无选中设备");
+        return;
+      }
       try {
         await apiRequest("admin_update_config", {
           body: {
+            device_id: state.selectedDeviceId,
             latest_version_code: Number(document.getElementById("inpVerCode").value),
             latest_version_name: document.getElementById("inpVerName").value.trim(),
             apk_download_url: document.getElementById("inpApkUrl").value.trim(),

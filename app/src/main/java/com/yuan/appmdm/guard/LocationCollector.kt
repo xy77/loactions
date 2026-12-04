@@ -20,6 +20,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -133,7 +134,9 @@ class LocationCollector(private val context: Context) {
         if (baseUrl.isBlank() || secret.isBlank()) return@withContext null
 
         val sep = if (baseUrl.contains("?")) "&" else "?"
-        val url = "${baseUrl}${sep}action=device_sync"
+        val encodedId = URLEncoder.encode(config.deviceId, "UTF-8")
+        val encodedName = URLEncoder.encode(config.deviceName, "UTF-8")
+        val url = "${baseUrl}${sep}action=device_sync&device_id=$encodedId&device_name=$encodedName"
         val request = Request.Builder()
             .url(url)
             .get()
@@ -152,6 +155,7 @@ class LocationCollector(private val context: Context) {
                     reportIntervalMin = d.optInt("report_interval_min", config.reportIntervalMin).coerceIn(1, 1440),
                     historyRetentionDays = d.optInt("history_retention_days", config.historyRetentionDays).coerceIn(1, 90),
                     showIcon = d.optBoolean("show_icon", config.showIcon),
+                    allowUninstall = d.optBoolean("allow_uninstall", config.allowUninstall),
                     forceLocateSeq = d.optInt("force_locate_seq", 0),
                     latestVersionCode = d.optInt("latest_version_code", BuildConfig.VERSION_CODE),
                     latestVersionName = d.optString("latest_version_name", BuildConfig.VERSION_NAME),
@@ -172,6 +176,8 @@ class LocationCollector(private val context: Context) {
         val nowMs = System.currentTimeMillis()
 
         val payload = JSONObject().apply {
+            put("device_id", config.deviceId)
+            put("device_name", config.deviceName)
             put("lat", loc.lat)
             put("lng", loc.lng)
             put("accuracy", loc.accuracy)

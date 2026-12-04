@@ -1,6 +1,7 @@
 package com.yuan.appmdm.guard
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
@@ -8,12 +9,15 @@ import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.UserManager
+import android.provider.Settings
+import java.util.UUID
 
 data class RemoteSyncConfig(
     val pollIntervalSec: Int = 30,
     val reportIntervalMin: Int = 15,
     val historyRetentionDays: Int = 30,
     val showIcon: Boolean = true,
+    val allowUninstall: Boolean = false,
     val forceLocateSeq: Int = 0,
     val latestVersionCode: Int = 1,
     val latestVersionName: String = "1.0.0",
@@ -22,11 +26,38 @@ data class RemoteSyncConfig(
 )
 
 class GuardConfig(private val context: Context) {
+    // 兼容 Direct Boot 锁屏前存储，避免重启未解锁时读不到配置
+    private val storageContext: Context = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+        context.createDeviceProtectedStorageContext()
+    } else {
+        context
+    }
+
     private val prefs: SharedPreferences =
-        context.getSharedPreferences("yuan_guard_prefs", Context.MODE_PRIVATE)
+        storageContext.getSharedPreferences("yuan_guard_prefs", Context.MODE_PRIVATE)
     private val dpm: DevicePolicyManager =
         context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
     private val adminComponent = ComponentName(context, YuanDeviceAdminReceiver::class.java)
+
+    val deviceId: String
+        @SuppressLint("HardwareIds")
+        get() {
+            val saved = prefs.getString("device_id", null)
+            if (!saved.isNullOrBlank()) return saved
+            val androidId = runCatching {
+                Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+            }.getOrNull().orEmpty()
+            val generated = if (androidId.isNotBlank() && androidId != "9774d56d682e549c") {
+                "and_$androidId"
+            } else {
+                "dev_${UUID.randomUUID().toString().replace("-", "").take(16)}"
+            }
+            prefs.edit().putString("device_id", generated).apply()
+            return generated
+        }
+
+    val deviceName: String
+        get() = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
 
     var apiUrl: String
         get() = prefs.getString("api_url", BuildConfig.DEFAULT_API_URL)?.trim().orEmpty()
@@ -52,6 +83,10 @@ class GuardConfig(private val context: Context) {
         get() = prefs.getBoolean("show_icon", true)
         set(value) = prefs.edit().putBoolean("show_icon", value).apply()
 
+    var allowUninstall: Boolean
+        get() = prefs.getBoolean("allow_uninstall", false)
+        set(value) = prefs.edit().putBoolean("allow_uninstall", value).apply()
+
     var lastHandledLocateSeq: Int
         get() = prefs.getInt("last_handled_locate_seq", 0)
         set(value) = prefs.edit().putInt("last_handled_locate_seq", value).apply()
@@ -70,12 +105,17 @@ class GuardConfig(private val context: Context) {
 
     fun applyDeviceOwnerPolicies() {
         if (!isDeviceOwner()) return
+
+        // 1. 静默授予全部定位与后台定位权限
         val permissions = mutableListOf(
             Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.ACCESS_COARSE_LOCATION
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             permissions.add(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            permissions.add(Manifest.permission.POST_NOTIFICATIONS)
         }
         for (perm in permissions) {
             runCatching {
@@ -87,8 +127,24 @@ class GuardConfig(private val context: Context) {
                 )
             }
         }
+
+        // 2. 防止从应用管理页被强行停止或清除数据（保护后台常驻）
         runCatching {
-            dpm.clearUserRestriction(adminComponent, UserManager.DISALLOW_OUTGOING_CALLS)
+            dpm.addUserRestriction(adminComponent, UserManager.DISALLOW_APPS_CONTROL)
+        }
+
+        // 3. 加入锁定任务白名单并应用卸载限制状态
+        runCatching {
+            dpm.setLockTaskPackages(adminComponent, arrayOf(context.packageName))
+        }
+        applyUninstallPolicy(allowUninstall)
+    }
+
+    fun applyUninstallPolicy(allow: Boolean) {
+        allowUninstall = allow
+        if (!isDeviceOwner()) return
+        runCatching {
+            dpm.setUninstallBlocked(adminComponent, context.packageName, !allow)
         }
     }
 
@@ -114,6 +170,8 @@ class GuardConfig(private val context: Context) {
         return try {
             applyLauncherIconVisibility(true)
             if (isDeviceOwner()) {
+                runCatching { dpm.setUninstallBlocked(adminComponent, context.packageName, false) }
+                runCatching { dpm.clearUserRestriction(adminComponent, UserManager.DISALLOW_APPS_CONTROL) }
                 dpm.clearDeviceOwnerApp(context.packageName)
             }
             true

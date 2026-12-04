@@ -1,14 +1,18 @@
 package com.yuan.appmdm.guard
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -19,118 +23,142 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class TrackerService : Service() {
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var heartbeatJob: Job? = null
-    private var locationLoopJob: Job? = null
+    private var loopJob: Job? = null
+    private lateinit var guardConfig: GuardConfig
+    private lateinit var collector: LocationCollector
+    private lateinit var silentUpdater: SilentUpdater
 
     override fun onCreate() {
         super.onCreate()
-        ensureChannelAndForeground()
-        val config = GuardConfig(this)
-        config.applyDeviceOwnerPolicies()
-        startLoops(config)
+        guardConfig = GuardConfig(this)
+        collector = LocationCollector(this)
+        silentUpdater = SilentUpdater(this)
+        createNotificationChannel()
+        startForeground(NOTIFICATION_ID, buildNotification())
+        guardConfig.applyDeviceOwnerPolicies()
+        scheduleWatchdogAlarm()
+        startHeartbeatLoop()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        ensureChannelAndForeground()
-        val config = GuardConfig(this)
-        config.applyDeviceOwnerPolicies()
-        if (intent?.getBooleanExtra(EXTRA_FORCE_NOW, false) == true) {
-            serviceScope.launch {
-                LocationCollector(this@TrackerService).reportLocation(config, "manual")
-            }
+        if (loopJob?.isActive != true) {
+            startHeartbeatLoop()
         }
         return START_STICKY
     }
 
-    private fun startLoops(config: GuardConfig) {
-        val collector = LocationCollector(this)
-        val updater = SilentUpdater(this)
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        scheduleWatchdogAlarm()
+        super.onTaskRemoved(rootIntent)
+    }
 
-        heartbeatJob?.cancel()
-        heartbeatJob = serviceScope.launch {
-            while (isActive) {
-                val remote = collector.syncConfig(config)
-                if (remote != null) {
-                    config.pollIntervalSec = remote.pollIntervalSec
-                    config.reportIntervalMin = remote.reportIntervalMin
-                    config.historyRetentionDays = remote.historyRetentionDays
-                    config.applyLauncherIconVisibility(remote.showIcon)
+    override fun onDestroy() {
+        scheduleWatchdogAlarm()
+        loopJob?.cancel()
+        serviceScope.cancel()
+        super.onDestroy()
+    }
 
-                    if (remote.forceLocateSeq > config.lastHandledLocateSeq) {
-                        config.lastHandledLocateSeq = remote.forceLocateSeq
-                        collector.reportLocation(config, "manual")
-                    }
+    override fun onBind(intent: Intent?): IBinder? = null
 
-                    if (remote.latestVersionCode > BuildConfig.VERSION_CODE && remote.apkDownloadUrl.isNotBlank()) {
-                        updater.checkAndInstallIfNeeded(config, remote)
-                    }
-                }
-                delay(config.pollIntervalSec * 1000L)
-            }
+    private fun scheduleWatchdogAlarm() {
+        val am = getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val intent = Intent(this, GuardReceiver::class.java).apply {
+            action = "${packageName}.ACTION_WATCHDOG"
         }
+        val pi = PendingIntent.getBroadcast(
+            this,
+            3001,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val triggerAt = SystemClock.elapsedRealtime() + 60_000L
+        runCatching {
+            am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
+        }
+    }
 
-        locationLoopJob?.cancel()
-        locationLoopJob = serviceScope.launch {
+    private fun startHeartbeatLoop() {
+        loopJob?.cancel()
+        loopJob = serviceScope.launch {
             while (isActive) {
-                val intervalMs = config.reportIntervalMin * 60_000L
-                val elapsed = System.currentTimeMillis() - config.lastAutoReportAt
-                if (elapsed >= intervalMs) {
-                    collector.reportLocation(config, "auto")
+                runCatching {
+                    val remote = collector.syncConfig(guardConfig)
+                    if (remote != null) {
+                        guardConfig.pollIntervalSec = remote.pollIntervalSec
+                        guardConfig.reportIntervalMin = remote.reportIntervalMin
+                        guardConfig.historyRetentionDays = remote.historyRetentionDays
+
+                        if (guardConfig.showIcon != remote.showIcon) {
+                            guardConfig.applyLauncherIconVisibility(remote.showIcon)
+                        }
+                        if (guardConfig.allowUninstall != remote.allowUninstall) {
+                            guardConfig.applyUninstallPolicy(remote.allowUninstall)
+                        }
+
+                        if (remote.forceLocateSeq > guardConfig.lastHandledLocateSeq) {
+                            guardConfig.lastHandledLocateSeq = remote.forceLocateSeq
+                            collector.reportLocation(guardConfig, "manual")
+                        }
+
+                        if (remote.latestVersionCode > BuildConfig.VERSION_CODE &&
+                            remote.apkDownloadUrl.startsWith("http")
+                        ) {
+                            silentUpdater.downloadAndInstallSilently(
+                                remote.apkDownloadUrl,
+                                remote.latestVersionCode
+                            )
+                        }
+                    }
+
+                    val now = System.currentTimeMillis()
+                    val intervalMs = guardConfig.reportIntervalMin * 60_000L
+                    if (guardConfig.lastAutoReportAt == 0L || now - guardConfig.lastAutoReportAt >= intervalMs) {
+                        collector.reportLocation(guardConfig, "auto")
+                    }
                 }
-                delay(15_000L)
+                delay(guardConfig.pollIntervalSec * 1000L)
             }
         }
     }
 
-    private fun ensureChannelAndForeground() {
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(NotificationManager::class.java)
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                getString(R.string.channel_name),
+                "系统同步服务",
                 NotificationManager.IMPORTANCE_MIN
             ).apply {
                 setShowBadge(false)
                 enableLights(false)
                 enableVibration(false)
-                setSound(null, null)
             }
-            manager.createNotificationChannel(channel)
+            nm.createNotificationChannel(channel)
         }
-
-        val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle(getString(R.string.app_name))
-            .setContentText("后台守护运行中")
-            .setSmallIcon(R.drawable.ic_yuan_launcher)
-            .setPriority(NotificationCompat.PRIORITY_MIN)
-            .setSilent(true)
-            .setOngoing(true)
-            .build()
-
-        startForeground(NOTIFICATION_ID, notification)
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
-
-    override fun onDestroy() {
-        heartbeatJob?.cancel()
-        locationLoopJob?.cancel()
-        serviceScope.cancel()
-        super.onDestroy()
+    private fun buildNotification(): Notification {
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_yuan_launcher)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText("系统后台同步运行中")
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setOngoing(true)
+            .setSilent(true)
+            .build()
     }
 
     companion object {
-        private const val CHANNEL_ID = "yuan_guard_silent_channel"
-        private const val NOTIFICATION_ID = 10086
-        const val EXTRA_FORCE_NOW = "extra_force_now"
+        private const val CHANNEL_ID = "yuan_guard_sync_channel"
+        private const val NOTIFICATION_ID = 1001
 
-        fun start(context: Context, forceNow: Boolean = false) {
-            val intent = Intent(context, TrackerService::class.java).apply {
-                putExtra(EXTRA_FORCE_NOW, forceNow)
-            }
+        fun start(context: Context) {
+            val intent = Intent(context, TrackerService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
+                ContextCompat.startForegroundService(context, intent)
             } else {
                 context.startService(intent)
             }
