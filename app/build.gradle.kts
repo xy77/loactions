@@ -31,17 +31,18 @@ android {
         )
     }
 
-    signingConfigs {
-        create("release") {
-            val keystorePath = System.getenv("RELEASE_KEYSTORE_PATH")
-            if (!keystorePath.isNullOrBlank()) {
-                storeFile = file(keystorePath)
-                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: ""
-                keyAlias = System.getenv("KEY_ALIAS") ?: "yuan_release"
-                keyPassword = System.getenv("KEY_PASSWORD") ?: ""
-            }
+signingConfigs {
+    create("release") {
+        val keystorePath = System.getenv("RELEASE_KEYSTORE_PATH")
+        if (!keystorePath.isNullOrBlank()) {
+            storeFile = file(keystorePath)
+            storeType = "PKCS12"
+            storePassword = System.getenv("KEYSTORE_PASSWORD") ?: ""
+            keyAlias = System.getenv("KEY_ALIAS") ?: "yuan_release"
+            keyPassword = System.getenv("KEY_PASSWORD") ?: ""
         }
     }
+}
 
     buildTypes {
         release {
