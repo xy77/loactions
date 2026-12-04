@@ -23,11 +23,15 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - uses: actions/setup-pages@v4
+      - name: Prepare static files
+        run: |
+          mkdir -p pages_dist
+          test -f index.html
+          cp index.html pages_dist/index.html
 
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: '.'
+          path: 'pages_dist'
 
       - id: deployment
         uses: actions/deploy-pages@v4
