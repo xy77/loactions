@@ -18,8 +18,10 @@ jobs:
   deploy:
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
     runs-on: ubuntu-latest
+    env:
+      PAGES_ARTIFACT_NAME: github-pages-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v5
 
@@ -32,6 +34,27 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: 'pages_dist'
+          name: ${{ env.PAGES_ARTIFACT_NAME }}
 
-      - id: deployment
+      - name: Deploy Pages
+        id: deployment
         uses: actions/deploy-pages@v4
+        continue-on-error: true
+        with:
+          artifact_name: ${{ env.PAGES_ARTIFACT_NAME }}
+
+      # The artifact may take a few seconds to appear in the deployment lookup.
+      - name: Wait for artifact visibility
+        if: ${{ steps.deployment.outcome == 'failure' && !steps.deployment.outputs.page_url }}
+        run: sleep 10
+
+      - name: Retry Pages deployment
+        id: deployment_retry
+        if: ${{ steps.deployment.outcome == 'failure' && !steps.deployment.outputs.page_url }}
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: ${{ env.PAGES_ARTIFACT_NAME }}
+
+      - name: Report deployment failure
+        if: ${{ steps.deployment.outcome == 'failure' && steps.deployment.outputs.page_url }}
+        run: exit 1
