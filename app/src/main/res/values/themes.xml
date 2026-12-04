@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.YuanGuard" parent="Theme.AppCompat.Light.DarkActionBar">
+        <item name="colorPrimary">#1677FF</item>
+        <item name="colorPrimaryDark">#0958D9</item>
+        <item name="colorAccent">#1677FF</item>
+    </style>
+</resources>

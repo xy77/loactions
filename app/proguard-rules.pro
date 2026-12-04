@@ -1,0 +1,3 @@
+-keep class com.yuan.appmdm.guard.** { *; }
+-keepclassmembers class * extends android.app.admin.DeviceAdminReceiver { *; }
+-dontwarn okhttp3.**
