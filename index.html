@@ -672,29 +672,42 @@
       return json.data;
     }
 
-    function renderDeviceSelector(devices, currentDeviceId) {
-      const sel = document.getElementById("selDevice");
-      sel.innerHTML = "";
-      if (!Array.isArray(devices) || devices.length === 0) {
-        const opt = document.createElement("option");
-        opt.value = "";
-        opt.textContent = "暂无已接入设备";
-        sel.appendChild(opt);
-        return;
-      }
-      devices.forEach((d) => {
-        const opt = document.createElement("option");
-        opt.value = d.device_id;
-        const label = d.alias ? `${d.alias} (${d.device_name})` : d.device_name;
-        const ageSec = Math.floor((Date.now() - Number(d.last_seen_at || 0)) / 1000);
-        const online = ageSec <= Math.max(120, Number(d.poll_interval_sec || 30) * 3);
-        opt.textContent = `${online ? "●" : "○"} ${label}`;
-        if (d.device_id === currentDeviceId) {
-          opt.selected = true;
-        }
-        sel.appendChild(opt);
-      });
+function formatDeviceModelLabel(d) {
+  const rawName = String(d.device_name || "").trim();
+  const rawId = String(d.device_id || "").trim();
+  const alias = String(d.alias || "").trim();
+
+  // 若 device_name 存在且不是无意义占位串，则直接作为设备型号
+  const modelName =
+    rawName && rawName !== "default_device" && rawName !== rawId
+      ? rawName
+      : rawId || "未知设备型号";
+
+  return alias ? `${modelName}（${alias}）` : modelName;
+}
+
+function renderDeviceSelector(devices, currentDeviceId) {
+  const sel = document.getElementById("selDevice");
+  sel.innerHTML = "";
+  if (!Array.isArray(devices) || devices.length === 0) {
+    const opt = document.createElement("option");
+    opt.value = "";
+    opt.textContent = "暂无已接入设备";
+    sel.appendChild(opt);
+    return;
+  }
+  devices.forEach((d) => {
+    const opt = document.createElement("option");
+    opt.value = d.device_id;
+    const ageSec = Math.floor((Date.now() - Number(d.last_seen_at || 0)) / 1000);
+    const online = ageSec <= Math.max(120, Number(d.poll_interval_sec || 30) * 3);
+    opt.textContent = `${online ? "●" : "○"} ${formatDeviceModelLabel(d)}`;
+    if (d.device_id === currentDeviceId) {
+      opt.selected = true;
     }
+    sel.appendChild(opt);
+  });
+}
 
     function loadAmapIfNeeded() {
       const env = getEnvConfig();
