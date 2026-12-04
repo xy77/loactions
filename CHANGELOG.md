@@ -11,9 +11,9 @@
 ### 构建与发布
 
 1. 本地核对 `app/build.gradle.kts` 的 `versionCode` 和 `versionName`、`app/src/main/AndroidManifest.xml`、签名和 `app/build/outputs/apk/release/output-metadata.json`。仓库使用 Gradle Wrapper 和 JDK 17。
-2. 推送 `main` 或手动运行「Build Yuan APK」会产出 `Yuan-release-apk` Artifact，包含签名 APK 和 `SHA256SUMS.txt`。工作流沿用 `KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS` 和 `KEY_PASSWORD`，正式升级沿用设备上已安装版本的签名。
-3. 推送与版本名称一致的标签（本次为 `v1.1.1`），或在手动运行时勾选 `publish_release`，会把签名 APK、校验文件和发布说明上传到 GitHub Release。公开 Release 提供供设备下载的 APK 直链。
-4. 默认分支的构建完成后调用 `deploy-pages.yml`。有 Release 任务时先完成 Release，再读取同版本的 APK 直链并生成 Pages 的 `build-version.json`。
+2. 推送 `main`会产出 `Yuan-release-apk` Artifact，包含签名 APK 和 `SHA256SUMS.txt`。工作流沿用 `KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS` 和 `KEY_PASSWORD`，正式升级沿用设备上已安装版本的签名。
+3. 推送 `main` 会自动创建对应版本的 GitHub Release，附上签名 APK、校验文件和发布说明。相同版本已发布时沿用原 APK 直链。签名 APK 有新改动时须递增版本。
+4. `build-release.yml` 在 APK 构建和 Release 发布完成后部署 Pages，将版本与 APK 直链写入 `build-version.json`。
 5. 先部署 `App-MDM-api`，使云端支持新的截图刷新间隔，再推送 App 和 Pages 更新。
 6. 部署云函数时包含本机的 `amap.local.json`。后台登录后会读取其中配对的高德 Web JS Key 和 JS 安全密钥。也可在「管理 → 本机设置与密钥」中覆盖本浏览器使用的配置。
 

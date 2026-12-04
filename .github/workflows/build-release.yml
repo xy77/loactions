@@ -1,15 +1,10 @@
-name: Build Yuan APK
+name: Build Yuan APK and Deploy Pages
 
 on:
   push:
     branches: [main]
     tags: ['v*']
   workflow_dispatch:
-    inputs:
-      publish_release:
-        description: Publish the signed APK to GitHub Releases
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -72,7 +67,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release)
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -97,6 +92,19 @@ jobs:
         run: |
           set -euo pipefail
           tag="v$VERSION_NAME"
+          marker="<!-- yuan-apk versionCode=$VERSION_CODE versionName=$VERSION_NAME -->"
+          gh_error="$RUNNER_TEMP/yuan-release-error"
+          if release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" 2>"$gh_error"); then
+            apk_url=$(jq -er --arg marker "$marker" '
+              select((.draft or .prerelease | not) and ((.body // "") | contains($marker)))
+              | .assets[] | select(.name == "Yuan-release.apk" and .state == "uploaded") | .browser_download_url
+            ' <<< "$release")
+            printf 'apk_url=%s\n' "$apk_url" >> "$GITHUB_OUTPUT"
+            exit 0
+          elif ! grep -q 'HTTP 404' "$gh_error"; then
+            cat "$gh_error" >&2
+            exit 1
+          fi
           if [[ "$GITHUB_REF" != "refs/tags/$tag" ]]; then
             if tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha 2>"$RUNNER_TEMP/yuan-tag-error"); then
               if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
@@ -121,13 +129,77 @@ jobs:
   pages:
     name: Deploy GitHub Pages
     needs: [build, release]
-    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.release.result == 'success' || needs.release.result == 'skipped') }}
-    uses: ./.github/workflows/deploy-pages.yml
     permissions:
       contents: read
       pages: write
       id-token: write
-    with:
-      version_name: ${{ needs.build.outputs.version_name }}
-      version_code: ${{ needs.build.outputs.version_code }}
-      apk_url: ${{ needs.release.outputs.apk_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
+    runs-on: ubuntu-latest
+    env:
+      PAGES_ARTIFACT_NAME: github-pages-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check deployment commit
+        id: source
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          branch_tip=$(git ls-remote --exit-code origin "refs/heads/$DEFAULT_BRANCH" | cut -f1)
+          if [[ "$branch_tip" == "$(git rev-parse HEAD)" ]]; then
+            echo 'deploy=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Pages follows $DEFAULT_BRANCH. Skipping publication of $GITHUB_SHA."
+          fi
+
+      - name: Prepare static files
+        if: steps.source.outputs.deploy == 'true'
+        env:
+          VERSION_NAME: ${{ needs.build.outputs.version_name }}
+          VERSION_CODE: ${{ needs.build.outputs.version_code }}
+          RELEASE_APK_URL: ${{ needs.release.outputs.apk_url }}
+        run: |
+          set -euo pipefail
+          mkdir -p pages_dist
+          cp index.html pages_dist/index.html
+          : "${RELEASE_APK_URL:?Missing published APK URL}"
+          jq -n --argjson versionCode "$VERSION_CODE" --arg versionName "$VERSION_NAME" \
+            --arg repository "$GITHUB_REPOSITORY" --arg apkUrl "$RELEASE_APK_URL" \
+            '{versionCode:$versionCode, versionName:$versionName, repository:$repository, apkUrl:$apkUrl}' \
+            > pages_dist/build-version.json
+
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.source.outputs.deploy == 'true'
+        with:
+          path: 'pages_dist'
+          name: ${{ env.PAGES_ARTIFACT_NAME }}
+
+      - name: Deploy Pages
+        if: steps.source.outputs.deploy == 'true'
+        id: deployment
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+        with:
+          artifact_name: ${{ env.PAGES_ARTIFACT_NAME }}
+
+      # The artifact may take a few seconds to appear in the deployment lookup.
+      - name: Wait for artifact visibility
+        if: ${{ steps.deployment.outcome == 'failure' && !steps.deployment.outputs.page_url }}
+        run: sleep 10
+
+      - name: Retry Pages deployment
+        id: deployment_retry
+        if: ${{ steps.deployment.outcome == 'failure' && !steps.deployment.outputs.page_url }}
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: ${{ env.PAGES_ARTIFACT_NAME }}
+
+      - name: Report deployment failure
+        if: ${{ steps.deployment.outcome == 'failure' && steps.deployment.outputs.page_url }}
+        run: exit 1
