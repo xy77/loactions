@@ -2,12 +2,24 @@ name: Build Yuan APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
+    tags: ['v*']
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish the signed APK to GitHub Releases
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      version_name: ${{ steps.package.outputs.version_name }}
+      version_code: ${{ steps.package.outputs.version_code }}
 
     steps:
       - uses: actions/checkout@v5
@@ -15,34 +27,88 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           java-version: '17'
-          distribution: 'temurin'
+          distribution: temurin
 
-      - name: Build APK
+      - name: Build and verify signed APK
+        id: package
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          set -e
-          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          echo "sdk.dir=$SDK_DIR" > local.properties
+          set -euo pipefail
+          : "${KEYSTORE_BASE64:?Missing KEYSTORE_BASE64 secret}"
+          : "${KEYSTORE_PASSWORD:?Missing KEYSTORE_PASSWORD secret}"
+          export KEY_ALIAS="${KEY_ALIAS:-yuan_release}"
+          export KEY_PASSWORD="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+          export RELEASE_KEYSTORE_PATH
+          RELEASE_KEYSTORE_PATH=$(mktemp "$RUNNER_TEMP/yuan-release.XXXXXX.p12")
+          trap 'rm -f -- "$RELEASE_KEYSTORE_PATH"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$RELEASE_KEYSTORE_PATH"
 
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/yuan-release.p12"
-            export RELEASE_KEYSTORE_PATH="$RUNNER_TEMP/yuan-release.p12"
+          ./gradlew :app:clean :app:assembleRelease --no-daemon --stacktrace
+          apk_dir=app/build/outputs/apk/release
+          metadata="$apk_dir/output-metadata.json"
+          apk_file=$(jq -er '.elements | if length == 1 then .[0].outputFile else error("Expected one release APK") end' "$metadata")
+          version_code=$(jq -er '.elements[0].versionCode | select(type == "number" and . > 0)' "$metadata")
+          version_name=$(jq -er '.elements[0].versionName | select(type == "string" and test("^[0-9]+[.][0-9]+[.][0-9]+$"))' "$metadata")
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "v$version_name" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match APK version v$version_name"
+            exit 1
           fi
 
-          gradle assembleRelease --no-daemon --stacktrace
-
-          APK_FILE=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          test -n "$APK_FILE"
-          mkdir -p apk_out
-          cp "$APK_FILE" "apk_out/Yuan-release.apk"
+          sdk_dir="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          "$sdk_dir/build-tools/34.0.0/apksigner" verify --verbose "$apk_dir/$apk_file"
+          mkdir apk_out
+          cp "$apk_dir/$apk_file" apk_out/Yuan-release.apk
+          (cd apk_out && sha256sum Yuan-release.apk > SHA256SUMS.txt)
+          printf 'version_name=%s\nversion_code=%s\n' "$version_name" "$version_code" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
           name: Yuan-release-apk
-          path: apk_out/Yuan-release.apk
-          if-no-files-found: ignore
+          path: apk_out/
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release)
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: yuan-release-${{ needs.build.outputs.version_name }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Yuan-release-apk
+          path: apk_out
+
+      - name: Publish signed APK and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_NAME: ${{ needs.build.outputs.version_name }}
+          VERSION_CODE: ${{ needs.build.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION_NAME"
+          if [[ "$GITHUB_REF" != "refs/tags/$tag" ]]; then
+            if tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha 2>"$RUNNER_TEMP/yuan-tag-error"); then
+              if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
+                echo "::error::$tag already points to a different commit"
+                exit 1
+              fi
+            elif ! grep -q 'HTTP 404' "$RUNNER_TEMP/yuan-tag-error"; then
+              cat "$RUNNER_TEMP/yuan-tag-error" >&2
+              exit 1
+            fi
+          fi
+          (cd apk_out && sha256sum -c SHA256SUMS.txt)
+          notes="$RUNNER_TEMP/yuan-release-notes.md"
+          printf '<!-- yuan-apk versionCode=%s versionName=%s -->\n\nAndroid versionCode: %s\n' \
+            "$VERSION_CODE" "$VERSION_NAME" "$VERSION_CODE" > "$notes"
+          gh release create "$tag" apk_out/Yuan-release.apk apk_out/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Yuan $VERSION_NAME" \
+            --generate-notes --notes-file "$notes"

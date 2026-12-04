@@ -30,6 +30,12 @@ jobs:
           mkdir -p pages_dist
           test -f index.html
           cp index.html pages_dist/index.html
+          version_code=$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+)$/\1/p' app/build.gradle.kts)
+          version_name=$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)"$/\1/p' app/build.gradle.kts)
+          test -n "$version_code" && test -n "$version_name"
+          jq -n --argjson versionCode "$version_code" --arg versionName "$version_name" \
+            --arg repository "$GITHUB_REPOSITORY" '{versionCode:$versionCode, versionName:$versionName, repository:$repository}' \
+            > pages_dist/build-version.json
 
       - uses: actions/upload-pages-artifact@v3
         with:

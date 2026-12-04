@@ -98,6 +98,25 @@
       flex-shrink: 0;
     }
 
+    .admin-menu { position: relative; }
+    .admin-menu summary { list-style: none; height: 100%; }
+    .admin-menu summary::-webkit-details-marker { display: none; }
+    .admin-menu summary::after { content: "▾"; font-size: 11px; }
+    .admin-menu-panel {
+      position: absolute;
+      top: calc(100% + 8px);
+      right: 0;
+      min-width: 164px;
+      padding: 5px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      box-shadow: 0 8px 24px rgba(17, 24, 39, 0.15);
+    }
+    .admin-menu-panel .btn { display: flex; width: 100%; justify-content: flex-start; white-space: nowrap; }
+    .admin-menu-panel .btn:hover { background: var(--bg); }
+    .admin-menu-panel hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+
     .btn {
       border: none;
       border-radius: 10px;
@@ -193,23 +212,18 @@
       font-weight: 600;
       color: var(--text);
       line-height: 1.4;
-      margin-bottom: 4px;
-    }
-
-    .coord-line {
-      font-size: 12px;
-      color: var(--sub);
       margin-bottom: 10px;
-      word-break: break-all;
+      overflow-wrap: anywhere;
     }
 
     .control-strip {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      justify-content: space-between;
-      gap: 8px;
+      gap: 6px;
     }
+
+    .range-control { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--sub); margin-left: auto; }
 
     select, input {
       width: 100%;
@@ -380,7 +394,16 @@
       </div>
       <div class="top-actions">
         <button id="btnLocateNow" class="btn btn-primary" type="button">立即刷新</button>
-        <button id="btnOpenAdmin" class="btn btn-secondary" type="button">控制台</button>
+        <details id="adminMenu" class="admin-menu">
+          <summary class="btn btn-secondary">管理</summary>
+          <div class="admin-menu-panel">
+            <button id="btnOpenAdmin" class="btn" type="button">设备设置</button>
+            <button id="btnOpenEnvironment" class="btn" type="button">本机设置与密钥</button>
+            <hr />
+            <button id="btnOpenPassword" class="btn" type="button">修改管理密码</button>
+            <button id="btnRelogin" class="btn btn-danger" type="button">退出登录</button>
+          </div>
+        </details>
       </div>
     </header>
 
@@ -394,20 +417,21 @@
           <span id="pillAccuracy">精度: --</span>
           <span id="pillVersion">版本: --</span>
         </div>
-        <div id="tvAddress" class="address-line">请先登录以查看位置</div>
-        <div id="tvCoord" class="coord-line">WGS-84: --, -- · GCJ-02: --, --</div>
+        <div id="tvAddress" class="address-line" aria-live="polite">请先登录以查看位置</div>
         <div class="control-strip">
-          <select id="selHours" class="range-select" aria-label="轨迹时间范围">
-            <option value="1">最近 1 小时</option>
-            <option value="6">最近 6 小时</option>
-            <option value="24" selected>最近 24 小时</option>
-            <option value="72">最近 3 天</option>
-            <option value="168">最近 7 天</option>
-          </select>
-          <button id="btnFocusLatest" class="btn btn-ghost" type="button">聚焦最新点</button>
+          <button id="btnFocusLatest" class="btn btn-ghost" type="button" title="查看最近上报的位置">定位</button>
           <button id="btnDeviceDetails" class="btn btn-ghost" type="button">设备详情</button>
           <button id="btnFence" class="btn btn-ghost" type="button">临时围栏</button>
-          <button id="btnRelogin" class="btn btn-ghost" type="button">退出登录</button>
+          <label class="range-control" for="selHours">
+            轨迹时段
+            <select id="selHours" class="range-select">
+              <option value="1">最近 1 小时</option>
+              <option value="6">最近 6 小时</option>
+              <option value="24" selected>最近 24 小时</option>
+              <option value="72">最近 3 天</option>
+              <option value="168">最近 7 天</option>
+            </select>
+          </label>
         </div>
       </div>
     </main>
@@ -428,15 +452,15 @@
   </div>
 
   <!-- 登录后方可查看与编辑的控制台 -->
-  <div id="adminModal" class="modal-backdrop">
+  <div id="adminModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="adminTitle">
     <div class="modal-box">
       <div class="modal-header">
-        <div class="modal-title">设备控制与系统设置</div>
+        <div id="adminTitle" class="modal-title">设备设置</div>
         <button id="btnCloseAdmin" class="btn btn-ghost" type="button">关闭</button>
       </div>
 
-      <div class="section-card">
-        <div class="section-title">当前设备策略与权限（针对上方所选设备）</div>
+      <div class="section-card" data-admin-panel="device">
+        <div id="deviceSettingsName" class="section-title">设备策略</div>
         <div class="form-grid">
           <div class="form-item">
             <label class="form-label" for="inpAlias">设备备注名</label>
@@ -457,13 +481,13 @@
             <input id="inpReportMin" type="number" min="1" max="1440" />
           </div>
         </div>
-        <div class="switch-row">
-          <span class="form-label" style="margin:0;">桌面图标可见 (show_icon)</span>
-          <input id="chkShowIcon" class="switch-input" type="checkbox" />
-        </div>
         <div class="form-item" style="margin-top:8px;">
           <label class="form-label" for="inpLockScreenInfo">锁屏设备所有者文案（留空恢复“当前设备受监管”）</label>
           <input id="inpLockScreenInfo" type="text" maxlength="120" placeholder="当前设备受监管" />
+        </div>
+        <div class="switch-row">
+          <label class="form-label" for="chkShowIcon" style="margin:0;">显示桌面图标</label>
+          <input id="chkShowIcon" class="switch-input" type="checkbox" />
         </div>
         <div class="switch-row">
           <span class="form-label" style="margin:0;">允许卸载应用 (Device Owner 防卸载控制)</span>
@@ -472,30 +496,31 @@
         <button id="btnSaveConfig" class="btn btn-primary" type="button" style="width:100%; margin-top:8px;">保存当前设备配置</button>
       </div>
 
-      <div class="section-card">
+      <form id="updateForm" class="section-card" data-admin-panel="device">
         <div class="section-title">静默更新发布 (Device Owner 自动覆盖安装)</div>
         <div class="form-grid">
           <div class="form-item">
             <label class="form-label" for="inpVerCode">目标 versionCode</label>
-            <input id="inpVerCode" type="number" min="1" />
+            <input id="inpVerCode" type="number" min="1" max="99999999" required />
           </div>
           <div class="form-item">
             <label class="form-label" for="inpVerName">目标 versionName</label>
-            <input id="inpVerName" type="text" placeholder="1.0.1" />
+            <input id="inpVerName" type="text" maxlength="32" required />
           </div>
         </div>
         <div class="form-item">
           <label class="form-label" for="inpApkUrl">APK 下载直链</label>
-          <input id="inpApkUrl" type="url" placeholder="https://.../Yuan-release.apk" />
+          <input id="inpApkUrl" type="url" placeholder="https://…/Yuan-release.apk" required />
         </div>
+        <p id="releaseStatus" class="detail-text" aria-live="polite"></p>
         <div class="form-item">
           <label class="form-label" for="inpUpdateNote">更新说明</label>
           <input id="inpUpdateNote" type="text" placeholder="可选" />
         </div>
-        <button id="btnPublishUpdate" class="btn btn-secondary" type="button" style="width:100%;">发布静默更新配置</button>
-      </div>
+        <button id="btnPublishUpdate" class="btn btn-secondary" type="submit" style="width:100%;">发布静默更新配置</button>
+      </form>
 
-      <div class="section-card">
+      <div class="section-card" data-admin-panel="environment">
         <div class="section-title">全局设备密钥与超级管理员动态退出码</div>
         <div class="form-item">
           <label class="form-label">DEVICE_SECRET</label>
@@ -510,7 +535,7 @@
         </div>
       </div>
 
-      <div class="section-card">
+      <div class="section-card" data-admin-panel="environment">
         <div class="section-title">本机浏览器端点与高德配置</div>
         <div class="form-item">
           <label class="form-label" for="cfgApiUrl">uniCloud 云函数 URL</label>
@@ -522,27 +547,34 @@
             <input id="cfgAmapKey" type="text" />
           </div>
           <div class="form-item">
-            <label class="form-label" for="cfgAmapSec">高德安全密钥 (可选)</label>
-            <input id="cfgAmapSec" type="text" />
+            <label class="form-label" for="cfgAmapSec">高德 JS 安全密钥</label>
+            <input id="cfgAmapSec" type="password" autocomplete="off" placeholder="与 Web JS Key 配对" />
           </div>
         </div>
         <button id="btnSaveEnv" class="btn btn-secondary" type="button" style="width:100%;">保存本机端点与地图配置</button>
       </div>
 
-      <div class="section-card">
-        <div class="section-title">修改管理密码（修改后所有会话强制重登）</div>
-        <div class="form-grid">
+    </div>
+  </div>
+
+  <div id="passwordModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="passwordTitle">
+    <div class="modal-box login-box">
+      <div class="modal-header">
+        <div id="passwordTitle" class="modal-title">修改管理密码</div>
+        <button id="btnClosePassword" class="btn btn-ghost" type="button">关闭</button>
+      </div>
+      <form id="passwordForm">
+        <p class="detail-text">保存后所有管理会话都需要重新登录。</p>
           <div class="form-item">
             <label class="form-label" for="inpOldPwd">当前密码</label>
-            <input id="inpOldPwd" type="password" />
+            <input id="inpOldPwd" type="password" autocomplete="current-password" required />
           </div>
           <div class="form-item">
             <label class="form-label" for="inpNewPwd">新密码 (至少6位)</label>
-            <input id="inpNewPwd" type="password" />
+            <input id="inpNewPwd" type="password" autocomplete="new-password" minlength="6" required />
           </div>
-        </div>
-        <button id="btnChangePwd" class="btn btn-danger" type="button" style="width:100%;">确认修改密码</button>
-      </div>
+        <button id="btnChangePwd" class="btn btn-primary" type="submit" style="width:100%;">保存新密码</button>
+      </form>
     </div>
   </div>
 
@@ -561,7 +593,7 @@
       </div>
       <div class="section-card">
         <div class="section-title">屏幕共享</div>
-        <p id="screenStatus" class="detail-text">设备端确认后显示画面。</p>
+        <p id="screenStatus" class="detail-text">授权后每 20 秒更新一张截图。</p>
         <img id="screenFrame" alt="设备共享的屏幕画面" hidden />
         <button id="btnStartScreen" class="btn btn-primary" type="button">请求共享</button>
         <button id="btnStopScreen" class="btn btn-danger" type="button" hidden>结束共享</button>
@@ -610,6 +642,8 @@
       amapKey: "a396677c421ae48948995f6fa713ace8",
       amapSec: ""
     };
+    const GITHUB_REPOSITORY = "xy77/loactions";
+    const SCREEN_IDLE_MESSAGE = "授权后每 20 秒更新一张截图。";
 
     const STORAGE_KEYS = {
       apiUrl: "yuan_mdm_api_url",
@@ -648,10 +682,13 @@
     }
 
     function getEnvConfig() {
+      const configuredKey = localStorage.getItem(STORAGE_KEYS.amapKey)?.trim() || "";
+      const amapKey = configuredKey || state.global?.amap?.key || DEFAULTS.amapKey;
+      const cloudCode = state.global?.amap?.key === amapKey ? state.global.amap.security_code : "";
       return {
         apiUrl: (localStorage.getItem(STORAGE_KEYS.apiUrl) || DEFAULTS.apiUrl).trim(),
-        amapKey: (localStorage.getItem(STORAGE_KEYS.amapKey) || DEFAULTS.amapKey).trim(),
-        amapSec: (localStorage.getItem(STORAGE_KEYS.amapSec) || DEFAULTS.amapSec).trim()
+        amapKey,
+        amapSec: localStorage.getItem(STORAGE_KEYS.amapSec)?.trim() || cloudCode || DEFAULTS.amapSec
       };
     }
 
@@ -679,18 +716,34 @@
       document.getElementById("loginModal").classList.remove("show");
     }
 
-    function handleUnauthorized() {
-      setToken("");
-      state.config = null;
-      document.getElementById("adminModal").classList.remove("show");
+    function endSession(message) {
       closeDeviceDetails();
+      setToken("");
+      ++state.dashboardRequest;
+      state.config = null;
+      state.global = null;
+      state.devices = [];
+      state.deviceStatus = state.latestLocation = state.latestGcj = null;
+      state.locations = [];
+      ui("adminMenu").open = false;
+      ui("adminModal").classList.remove("show");
+      closePasswordModal(false);
       closeFenceEditor();
       state.pendingLocate.clear();
       fenceAlerts.length = 0;
-      document.getElementById("fenceAlert").classList.remove("show");
-      document.getElementById("onlineDot").classList.add("offline");
+      ui("fenceAlert").classList.remove("show");
+      ui("txtDeviceSecret").value = "";
+      ui("txtEscapeCode").textContent = "------";
+      renderDeviceSelector([], "");
+      renderLocateButton();
+      renderMainFence();
+      renderMapAndCards(null, [], state.dashboardRequest);
       openLoginModal();
-      showToast("登录已失效，请重新登录");
+      showToast(message);
+    }
+
+    function handleUnauthorized() {
+      endSession("登录已失效，请重新登录");
     }
 
     async function apiRequest(action, { query = {}, body = {} } = {}) {
@@ -754,42 +807,24 @@
       return json.data;
     }
 
-function formatDeviceModelLabel(d) {
-  const rawName = String(d.device_name || "").trim();
-  const rawId = String(d.device_id || "").trim();
-  const alias = String(d.alias || "").trim();
-
-  // 若 device_name 存在且不是无意义占位串，则直接作为设备型号
-  const modelName =
-    rawName && rawName !== "default_device" && rawName !== rawId
-      ? rawName
-      : rawId || "未知设备型号";
-
-  return alias ? `${modelName}（${alias}）` : modelName;
-}
-
-function renderDeviceSelector(devices, currentDeviceId) {
-  const sel = document.getElementById("selDevice");
-  sel.innerHTML = "";
-  if (!Array.isArray(devices) || devices.length === 0) {
-    const opt = document.createElement("option");
-    opt.value = "";
-    opt.textContent = "暂无已接入设备";
-    sel.appendChild(opt);
-    return;
-  }
-  devices.forEach((d) => {
-    const opt = document.createElement("option");
-    opt.value = d.device_id;
-    const ageSec = Math.floor((Date.now() - Number(d.last_seen_at || 0)) / 1000);
-    const online = ageSec <= Math.max(120, Number(d.poll_interval_sec || 30) * 3);
-    opt.textContent = `${online ? "●" : "○"} ${formatDeviceModelLabel(d)}`;
-    if (d.device_id === currentDeviceId) {
-      opt.selected = true;
+    function isRegisteredDevice(device) {
+      return Boolean(device?.device_id && device.device_id !== "default_device");
     }
-    sel.appendChild(opt);
-  });
-}
+
+    function formatDeviceModelLabel(device) {
+      const alias = String(device.alias || "").trim();
+      const model = String(device.device_name || "").trim();
+      return alias || (model !== "default_device" && model) || device.device_id;
+    }
+
+    function renderDeviceSelector(devices, currentDeviceId) {
+      const select = ui("selDevice");
+      const options = devices.map(device => new Option(
+        formatDeviceModelLabel(device), device.device_id, false, device.device_id === currentDeviceId
+      ));
+      select.replaceChildren(...(options.length ? options : [new Option("暂无已接入设备", "")]));
+      select.disabled = !options.length;
+    }
 
     let pendingAmap;
     function loadAmapIfNeeded() {
@@ -803,24 +838,27 @@ function renderDeviceSelector(devices, currentDeviceId) {
       if (pendingAmap) return pendingAmap;
       if (env.amapSec) {
         window._AMapSecurityConfig = { securityJsCode: env.amapSec };
+      } else {
+        delete window._AMapSecurityConfig;
       }
       pendingAmap = new Promise((resolve, reject) => {
         const script = document.createElement("script");
         script.src = `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(env.amapKey)}&plugin=AMap.Geocoder`;
         script.async = true;
         script.onload = () => {
-          if (window.AMap) {
-            state.amapLoadedKey = `${env.amapKey}|${env.amapSec}`;
+          try {
+            if (!window.AMap?.Map) throw new Error("高德地图初始化失败");
             state.map?.destroy();
             state.marker = state.polyline = state.fenceCircle = null;
             state.map = new window.AMap.Map("map", {
               zoom: 15,
               viewMode: "2D"
             });
-            state.geocoder = new window.AMap.Geocoder();
+            state.geocoder = window.AMap.Geocoder ? new window.AMap.Geocoder({ extensions: "all" }) : null;
+            state.amapLoadedKey = `${env.amapKey}|${env.amapSec}`;
             resolve(window.AMap);
-          } else {
-            reject(new Error("高德地图初始化失败"));
+          } catch (err) {
+            reject(err);
           }
         };
         script.onerror = () => reject(new Error("高德地图脚本加载失败"));
@@ -865,17 +903,34 @@ function renderDeviceSelector(devices, currentDeviceId) {
 
     function reverseGeocode(lng, lat) {
       return new Promise((resolve) => {
+        const fallback = "暂未取得地址，请在地图上查看设备位置。";
         if (!state.geocoder) {
-          resolve("");
+          resolve(fallback);
           return;
         }
-        state.geocoder.getAddress([lng, lat], (status, result) => {
-          if (status === "complete" && result && result.regeocode) {
-            resolve(result.regeocode.formattedAddress || "");
-          } else {
-            resolve("");
-          }
-        });
+        const timer = setTimeout(() => resolve(fallback), 8_000);
+        try {
+          state.geocoder.getAddress([lng, lat], (status, result) => {
+            clearTimeout(timer);
+            const location = result?.regeocode;
+            if (status === "complete" && location) {
+              const parts = location.addressComponent || {};
+              const address = location.formattedAddress || [...new Set([
+                parts.province, parts.city, parts.district, parts.township,
+                parts.street, parts.streetNumber, location.roads?.[0]?.name
+              ].filter(part => typeof part === "string" && part.trim()))].join("");
+              resolve(address.trim() || fallback);
+              return;
+            }
+            const code = result?.info || result;
+            resolve(typeof code === "string" && /INVALID_USER|INVALID_KEY|INSUFFICIENT_PRIVILEGES|USERKEY_PLAT_NOMATCH/.test(code)
+              ? "高德地址解析未获授权，请检查「管理 → 本机设置与密钥」中的高德配置。"
+              : fallback);
+          });
+        } catch (_) {
+          clearTimeout(timer);
+          resolve(fallback);
+        }
       });
     }
 
@@ -892,7 +947,6 @@ function renderDeviceSelector(devices, currentDeviceId) {
       const pillAccuracy = document.getElementById("pillAccuracy");
       const pillVersion = document.getElementById("pillVersion");
       const tvAddress = document.getElementById("tvAddress");
-      const tvCoord = document.getElementById("tvCoord");
 
       const lastSeen = Number(state.config?.last_seen_at || latest?.timestamp || 0);
       const ageSec = lastSeen > 0 ? Math.max(0, Math.floor((Date.now() - lastSeen) / 1000)) : 999999;
@@ -908,10 +962,9 @@ function renderDeviceSelector(devices, currentDeviceId) {
         pillTime.textContent = state.config ? "在线待上报" : "暂无设备";
         pillAccuracy.textContent = "精度: --";
         pillVersion.textContent = "版本: --";
-        tvAddress.textContent = state.config
+        tvAddress.textContent = !state.token ? "请先登录以查看位置" : state.config
           ? "该设备已接入，点击右上角「立即刷新」采集位置"
           : "请先在安卓设备安装 Yuan 并配置密钥";
-        tvCoord.textContent = "WGS-84: --, -- · GCJ-02: --, --";
         if (state.marker && state.map) {
           state.map.remove(state.marker);
           state.marker = null;
@@ -928,18 +981,22 @@ function renderDeviceSelector(devices, currentDeviceId) {
       renderBattery();
       pillAccuracy.textContent = `精度: ±${Math.round(Number(latest.accuracy || 0))}m`;
       pillVersion.textContent = `版本: v${latest.app_version_code ?? "--"}`;
+      tvAddress.textContent = "正在解析设备地址…";
 
       try {
         await loadAmapIfNeeded();
       } catch (err) {
         if (requestId !== state.dashboardRequest) return;
-        tvAddress.textContent = `地图未就绪: ${err.message}`;
-        tvCoord.textContent = `WGS-84: ${Number(latest.lat).toFixed(6)}, ${Number(latest.lng).toFixed(6)}`;
+        tvAddress.textContent = `地址暂不可用（${err.message}）`;
         return;
       }
 
       const orderedAsc = [...(locations || [])].sort((a, b) => Number(a.timestamp) - Number(b.timestamp));
-      const convertedAll = await convertWgsToGcjBatch(orderedAsc.length > 0 ? orderedAsc : [latest]);
+      const lastTrackPoint = orderedAsc.at(-1);
+      const includesLatest = lastTrackPoint?.timestamp === latest.timestamp &&
+        lastTrackPoint?.lat === latest.lat && lastTrackPoint?.lng === latest.lng;
+      const positionPoints = includesLatest ? orderedAsc : [...orderedAsc, latest];
+      const convertedAll = await convertWgsToGcjBatch(positionPoints);
       if (requestId !== state.dashboardRequest) return;
       const latestConverted = convertedAll[convertedAll.length - 1] || {
         lng: Number(latest.lng),
@@ -948,12 +1005,6 @@ function renderDeviceSelector(devices, currentDeviceId) {
       };
 
       state.latestGcj = { lng: latestConverted.lng, lat: latestConverted.lat };
-      tvCoord.textContent = `WGS-84: ${Number(latest.lat).toFixed(6)}, ${Number(latest.lng).toFixed(6)} · GCJ-02: ${latestConverted.lat.toFixed(6)}, ${latestConverted.lng.toFixed(6)}`;
-
-      const addr = await reverseGeocode(latestConverted.lng, latestConverted.lat);
-      if (requestId !== state.dashboardRequest) return;
-      tvAddress.textContent = addr || `坐标 (${latestConverted.lat.toFixed(6)}, ${latestConverted.lng.toFixed(6)})`;
-
       const centerPos = [latestConverted.lng, latestConverted.lat];
       if (!state.marker) {
         state.marker = new window.AMap.Marker({
@@ -966,7 +1017,7 @@ function renderDeviceSelector(devices, currentDeviceId) {
         state.marker.setPosition(centerPos);
       }
 
-      const path = convertedAll.map((item) => [item.lng, item.lat]);
+      const path = convertedAll.slice(0, orderedAsc.length).map((item) => [item.lng, item.lat]);
       if (state.polyline) {
         state.map.remove(state.polyline);
         state.polyline = null;
@@ -980,15 +1031,18 @@ function renderDeviceSelector(devices, currentDeviceId) {
         });
         state.map.add(state.polyline);
       }
+
+      reverseGeocode(...centerPos).then(address => {
+        if (requestId === state.dashboardRequest) tvAddress.textContent = address;
+      });
     }
 
-    async function refreshDashboard({ focusLatest = false } = {}) {
+    async function refreshDashboard({ focusLatest = false, deviceId = state.selectedDeviceId } = {}) {
       if (!state.token) {
         openLoginModal();
         return null;
       }
       const requestId = ++state.dashboardRequest;
-      const deviceId = state.selectedDeviceId;
       const hours = Number(document.getElementById("selHours").value || 24);
       const data = await apiRequest("admin_dashboard", {
         body: {
@@ -999,16 +1053,22 @@ function renderDeviceSelector(devices, currentDeviceId) {
       });
 
       if (requestId !== state.dashboardRequest || !state.token) return null;
-      state.devices = data.devices || [];
-      state.selectedDeviceId = data.current_device_id || "";
+      state.devices = (data.devices || []).filter(isRegisteredDevice);
+      if (data.current_device_id === "default_device" && state.devices.length && deviceId !== state.devices[0].device_id) {
+        return refreshDashboard({ focusLatest, deviceId: state.devices[0].device_id });
+      }
+      const currentDevice = state.devices.find(device => device.device_id === data.current_device_id);
+      state.selectedDeviceId = currentDevice?.device_id || "";
       if (state.selectedDeviceId) {
         localStorage.setItem(STORAGE_KEYS.selectedDeviceId, state.selectedDeviceId);
+      } else {
+        localStorage.removeItem(STORAGE_KEYS.selectedDeviceId);
       }
       state.global = data.global || {};
-      state.config = data.config;
-      state.deviceStatus = data.device_status;
-      state.latestLocation = data.latest_location;
-      state.locations = data.locations || [];
+      state.config = currentDevice ? data.config : null;
+      state.deviceStatus = currentDevice ? data.device_status : null;
+      state.latestLocation = currentDevice ? data.latest_location : null;
+      state.locations = currentDevice ? data.locations || [] : [];
 
       renderDeviceSelector(state.devices, state.selectedDeviceId);
       renderLocateButton();
@@ -1019,7 +1079,7 @@ function renderDeviceSelector(devices, currentDeviceId) {
       if (focusLatest && state.latestGcj && state.map) {
         state.map.setZoomAndCenter(16, [state.latestGcj.lng, state.latestGcj.lat]);
       }
-      return data;
+      return { config: state.config, global: state.global };
     }
 
     async function sha256HexUpper(text) {
@@ -1048,13 +1108,96 @@ function renderDeviceSelector(devices, currentDeviceId) {
       document.getElementById("txtEscapeCode").textContent = hex.slice(0, 6);
     }
 
-    async function openAdminModal() {
-      const data = await refreshDashboard({ focusLatest: false });
-      if (!data) return;
-      const c = data.config || {};
-      const g = data.global || {};
-      const env = getEnvConfig();
+    async function releaseJson(url) {
+      const response = await fetch(url, { signal: AbortSignal.timeout(8_000) });
+      return response.ok ? await response.json() : null;
+    }
 
+    function readPublishedApk(release, repository) {
+      const version = release?.body?.match(/<!-- yuan-apk versionCode=(\d+) versionName=([\d.]+) -->/);
+      const apk = release?.assets?.find(asset => asset.name === "Yuan-release.apk" && asset.state === "uploaded");
+      if (!version || release.tag_name !== `v${version[2]}` || release.draft || release.prerelease ||
+          !apk?.browser_download_url?.startsWith(`https://github.com/${repository}/releases/download/`)) return null;
+      return { code: Number(version[1]), name: version[2], url: apk.browser_download_url };
+    }
+
+    async function fillLatestUpdate(deviceId, configured) {
+      const form = ui("updateForm");
+      const fields = ["inpVerCode", "inpVerName", "inpApkUrl"];
+      const initial = fields.map(id => ui(id).value);
+      const formRequest = form.dataset.request;
+      try {
+        const build = await releaseJson("build-version.json").catch(() => null);
+        const repository = /^[\w.-]+\/[\w.-]+$/.test(build?.repository || "") ? build.repository : GITHUB_REPOSITORY;
+        const release = await releaseJson(`https://api.github.com/repos/${repository}/releases/latest`).catch(() => null);
+        const published = readPublishedApk(release, repository);
+        if (form.dataset.request !== formRequest || !ui("adminModal").classList.contains("show") ||
+            state.selectedDeviceId !== deviceId) return;
+
+        if (fields.some((id, index) => ui(id).value !== initial[index])) {
+          ui("releaseStatus").textContent = "保留了你手动填写的更新信息。";
+          return;
+        }
+        const buildCode = Number(build?.versionCode || 0);
+        const configuredCode = Number(configured.latest_version_code || 0);
+        if (published && published.code >= Math.max(buildCode, configuredCode)) {
+          ui("inpVerCode").value = published.code;
+          ui("inpVerName").value = published.name;
+          ui("inpApkUrl").value = published.url;
+          ui("releaseStatus").textContent = `已填入 GitHub Release v${published.name} 的 APK 直链。`;
+        } else if (buildCode >= configuredCode && buildCode > 0 && typeof build.versionName === "string") {
+          ui("inpVerCode").value = buildCode;
+          ui("inpVerName").value = build.versionName;
+          if (buildCode !== configuredCode || build.versionName !== configured.latest_version_name) ui("inpApkUrl").value = "";
+          ui("releaseStatus").textContent = `已填入构建版本 v${build.versionName}。发布对应的 GitHub Release 后可自动填入 APK 链接。`;
+        } else {
+          ui("releaseStatus").textContent = "当前显示已保存的设备更新配置。";
+        }
+      } catch (err) {
+        if (form.dataset.request === formRequest) ui("releaseStatus").textContent = "暂时无法获取 GitHub 发布信息。";
+        console.warn("读取发布信息失败", err.message);
+      }
+    }
+
+    let adminModalRequest = 0;
+    async function openAdminModal(panel) {
+      ui("adminMenu").open = false;
+      if (!state.token) {
+        openLoginModal();
+        return;
+      }
+      const request = ++adminModalRequest;
+      const data = await refreshDashboard();
+      if (!data || request !== adminModalRequest || !state.token) return;
+      const c = data.config;
+      if (panel === "device" && !c) {
+        showToast("暂无可选设备");
+        return;
+      }
+      ui("adminTitle").textContent = panel === "device" ? "设备设置" : "本机设置与密钥";
+      for (const section of document.querySelectorAll("[data-admin-panel]")) {
+        section.hidden = section.dataset.adminPanel !== panel;
+      }
+      if (panel === "device") {
+        fillDeviceSettings(c);
+        ui("updateForm").dataset.request = String(request);
+      } else {
+        const secret = data.global?.device_secret || "";
+        const env = getEnvConfig();
+        ui("txtDeviceSecret").value = secret;
+        renderEscapeCodeInfo(secret).catch(() => { ui("txtEscapeCode").textContent = "------"; });
+        ui("cfgApiUrl").value = env.apiUrl;
+        ui("cfgAmapKey").value = env.amapKey;
+        ui("cfgAmapSec").value = localStorage.getItem(STORAGE_KEYS.amapSec) || "";
+      }
+      ui("adminModal").classList.add("show");
+      ui("adminModal").querySelector(".modal-box").scrollTop = 0;
+      ui("btnCloseAdmin").focus();
+      if (panel === "device") fillLatestUpdate(c.device_id, c);
+    }
+
+    function fillDeviceSettings(c) {
+      ui("deviceSettingsName").textContent = formatDeviceModelLabel(c);
       document.getElementById("inpAlias").value = c.alias || "";
       document.getElementById("inpPollSec").value = c.poll_interval_sec ?? 30;
       document.getElementById("inpReportMin").value = c.report_interval_min ?? 15;
@@ -1067,17 +1210,7 @@ function renderDeviceSelector(devices, currentDeviceId) {
       document.getElementById("inpVerName").value = c.latest_version_name || "";
       document.getElementById("inpApkUrl").value = c.apk_download_url || "";
       document.getElementById("inpUpdateNote").value = c.update_note || "";
-
-      document.getElementById("txtDeviceSecret").value = g.device_secret || "";
-      await renderEscapeCodeInfo(g.device_secret || "");
-
-      document.getElementById("cfgApiUrl").value = env.apiUrl;
-      document.getElementById("cfgAmapKey").value = env.amapKey;
-      document.getElementById("cfgAmapSec").value = env.amapSec;
-
-      document.getElementById("inpOldPwd").value = "";
-      document.getElementById("inpNewPwd").value = "";
-      document.getElementById("adminModal").classList.add("show");
+      ui("releaseStatus").textContent = "正在查询 GitHub 发布版本…";
     }
 
     document.getElementById("selDevice").addEventListener("change", async (e) => {
@@ -1142,29 +1275,45 @@ function renderDeviceSelector(devices, currentDeviceId) {
     });
 
     document.getElementById("btnFocusLatest").addEventListener("click", async () => {
-      await refreshDashboard({ focusLatest: true });
+      if (!selectedDevice()) return;
+      if (!state.latestGcj || !state.map) {
+        showToast("暂无位置可定位，请先点击「立即刷新」");
+        return;
+      }
+      state.map.setZoomAndCenter(16, [state.latestGcj.lng, state.latestGcj.lat]);
     });
 
     document.getElementById("selHours").addEventListener("change", async () => {
       await refreshDashboard({ focusLatest: false });
     });
 
-    document.getElementById("btnRelogin").addEventListener("click", () => {
-      closeDeviceDetails();
-      handleUnauthorized();
-    });
+    document.getElementById("btnRelogin").addEventListener("click", () => endSession("已退出登录"));
 
     document.getElementById("btnOpenAdmin").addEventListener("click", async () => {
       try {
-        await openAdminModal();
+        await openAdminModal("device");
+      } catch (err) {
+        if (err.message !== "UNAUTHORIZED") showToast(err.message);
+      }
+    });
+    document.getElementById("btnOpenEnvironment").addEventListener("click", async () => {
+      try {
+        await openAdminModal("environment");
       } catch (err) {
         if (err.message !== "UNAUTHORIZED") showToast(err.message);
       }
     });
 
     document.getElementById("btnCloseAdmin").addEventListener("click", () => {
-      document.getElementById("adminModal").classList.remove("show");
+      closeAdminModal();
     });
+
+    function closeAdminModal() {
+      ++adminModalRequest;
+      ui("updateForm").dataset.request = "";
+      ui("adminModal").classList.remove("show");
+      ui("adminMenu").querySelector("summary").focus();
+    }
 
     document.getElementById("btnSaveEnv").addEventListener("click", async () => {
       const apiUrl = document.getElementById("cfgApiUrl").value.trim();
@@ -1205,24 +1354,34 @@ function renderDeviceSelector(devices, currentDeviceId) {
       }
     });
 
-    document.getElementById("btnPublishUpdate").addEventListener("click", async () => {
+    document.getElementById("updateForm").addEventListener("submit", async (event) => {
+      event.preventDefault();
       if (!state.selectedDeviceId) {
         showToast("当前无选中设备");
         return;
       }
+      const apkUrl = ui("inpApkUrl").value.trim();
+      if (!/^https?:\/\//i.test(apkUrl)) {
+        showToast("请输入 HTTP 或 HTTPS 的 APK 下载直链");
+        return;
+      }
+      const submit = ui("btnPublishUpdate");
+      submit.disabled = true;
       try {
         await apiRequest("admin_update_config", {
           body: {
             device_id: state.selectedDeviceId,
             latest_version_code: Number(document.getElementById("inpVerCode").value),
             latest_version_name: document.getElementById("inpVerName").value.trim(),
-            apk_download_url: document.getElementById("inpApkUrl").value.trim(),
+            apk_download_url: apkUrl,
             update_note: document.getElementById("inpUpdateNote").value.trim()
           }
         });
         showToast("静默更新配置已发布");
       } catch (err) {
         if (err.message !== "UNAUTHORIZED") showToast(err.message);
+      } finally {
+        submit.disabled = false;
       }
     });
 
@@ -1237,17 +1396,47 @@ function renderDeviceSelector(devices, currentDeviceId) {
       }
     });
 
-    document.getElementById("btnChangePwd").addEventListener("click", async () => {
+    function closePasswordModal(restoreFocus = true) {
+      ui("passwordModal").classList.remove("show");
+      ui("passwordForm").reset();
+      if (restoreFocus) ui("adminMenu").querySelector("summary").focus();
+    }
+
+    document.getElementById("btnOpenPassword").addEventListener("click", () => {
+      ui("adminMenu").open = false;
+      if (!state.token) return openLoginModal();
+      ui("passwordForm").reset();
+      ui("passwordModal").classList.add("show");
+      ui("inpOldPwd").focus();
+    });
+    document.getElementById("btnClosePassword").addEventListener("click", () => closePasswordModal());
+    document.addEventListener("click", (event) => {
+      if (!ui("adminMenu").contains(event.target)) ui("adminMenu").open = false;
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      if (ui("passwordModal").classList.contains("show")) closePasswordModal();
+      else if (ui("adminModal").classList.contains("show")) closeAdminModal();
+      else if (ui("adminMenu").open) {
+        ui("adminMenu").open = false;
+        ui("adminMenu").querySelector("summary").focus();
+      }
+    });
+    document.getElementById("passwordForm").addEventListener("submit", async (event) => {
+      event.preventDefault();
       const current_password = document.getElementById("inpOldPwd").value;
       const new_password = document.getElementById("inpNewPwd").value;
+      const submit = ui("btnChangePwd");
+      submit.disabled = true;
       try {
         await apiRequest("admin_change_password", {
           body: { current_password, new_password }
         });
-        showToast("密码已修改，请重新登录");
-        handleUnauthorized();
+        endSession("密码已修改，请重新登录");
       } catch (err) {
         if (err.message !== "UNAUTHORIZED") showToast(err.message);
+      } finally {
+        submit.disabled = false;
       }
     });
 
@@ -1310,6 +1499,7 @@ function renderDeviceSelector(devices, currentDeviceId) {
         const data = await apiRequest("admin_monitor");
         if (state.token !== token) return;
         for (const device of data.devices) {
+          if (!isRegisteredDevice(device)) continue;
           collectFenceAlerts(device);
           const pending = state.pendingLocate.get(device.device_id);
           const selected = device.device_id === state.selectedDeviceId;
@@ -1399,6 +1589,7 @@ function renderDeviceSelector(devices, currentDeviceId) {
       clearTimeout(view.screenTimer);
       const id = view.screenId;
       view.screenId = "";
+      view.frameAt = 0;
       if (details === view) resetScreenControls(message);
       if (id && state.token) {
         apiRequest("admin_screen", { body: { op: "stop", device_id: view.deviceId, id } }).catch(() => {});
@@ -1416,26 +1607,34 @@ function renderDeviceSelector(devices, currentDeviceId) {
 
     async function pollScreen(view, id) {
       try {
-        const result = await apiRequest("admin_screen", { body: { op: "poll", device_id: view.deviceId, id } });
+        const result = await apiRequest("admin_screen", {
+          body: { op: "poll", device_id: view.deviceId, id, last_frame_at: view.frameAt || 0 }
+        });
         if (details !== view || view.screenId !== id) return;
         if (result.state === "ended") {
           stopScreen(view);
           return;
         }
         if (result.jpeg) {
+          view.frameAt = result.frame_at;
           ui("screenFrame").src = `data:image/jpeg;base64,${result.jpeg}`;
           ui("screenFrame").hidden = false;
-        } else clearFrame();
+        } else if (result.frame_available === false || result.state === "waiting") {
+          view.frameAt = 0;
+          clearFrame();
+        }
         ui("screenStatus").textContent = result.state === "waiting"
-          ? "等待设备端确认。请在设备上打开 Yuan，点击「响应后台屏幕共享请求」。"
-          : result.jpeg ? "正在共享屏幕" : "正在等待最新画面…";
+          ? "请点按设备上的共享通知，并在 Android 弹窗内授权。也可以打开 Yuan 响应请求。"
+          : view.frameAt ? `最近截图 · ${formatTime(view.frameAt)}`
+            : !ui("screenFrame").hidden ? "正在共享屏幕" : "正在等待最新截图…";
       } catch (err) {
         if (details === view && view.screenId === id) {
+          view.frameAt = 0;
           clearFrame();
           ui("screenStatus").textContent = err.message;
         }
       } finally {
-        if (details === view && view.screenId === id) view.screenTimer = setTimeout(() => pollScreen(view, id), 1500);
+        if (details === view && view.screenId === id) view.screenTimer = setTimeout(() => pollScreen(view, id), 4000);
       }
     }
 
@@ -1513,7 +1712,7 @@ function renderDeviceSelector(devices, currentDeviceId) {
       ui("appFilter").value = "";
       renderInventory();
       renderBattery();
-      resetScreenControls("设备端确认后显示画面。");
+      resetScreenControls(SCREEN_IDLE_MESSAGE);
       ui("detailsModal").classList.add("show");
       refreshInventory(details);
     });

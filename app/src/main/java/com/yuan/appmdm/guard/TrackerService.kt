@@ -144,7 +144,7 @@ class TrackerService : Service() {
                         if (guardConfig.isDeviceOwner()) {
                             if (screenRequestId != remote.screenRequestId) {
                                 screenRequestId = remote.screenRequestId
-                                ScreenShareService.showRequest(this@TrackerService, screenRequestId.isNotEmpty())
+                                ScreenShareService.showRequest(this@TrackerService, screenRequestId)
                             }
                             updateInventory()
                         }

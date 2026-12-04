@@ -19,6 +19,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Base64
 import android.util.DisplayMetrics
 import android.view.WindowManager
@@ -111,15 +112,32 @@ class ScreenShareService : Service() {
             )
 
             var failures = 0
+            var nextFrameAt = 0L
+            var nextSessionCheckAt = 0L
+            var capturing = true
             while (scope.isActive && config.isDeviceOwner() && !keyguard.isKeyguardLocked) {
-                val jpeg = withContext(Dispatchers.Default) { encodeFrame(images) }
-                if (keyguard.isKeyguardLocked) break
-                when (screenRequest(id, if (jpeg == null) "check" else "frame", jpeg)) {
-                    false -> break
-                    true -> failures = 0
-                    null -> if (++failures >= 2) break
+                val now = SystemClock.elapsedRealtime()
+                if (now >= nextFrameAt && !capturing) {
+                    images.acquireLatestImage()?.close()
+                    display?.surface = images.surface
+                    capturing = true
                 }
-                delay(1_500)
+                val jpeg = if (capturing) withContext(Dispatchers.Default) { encodeFrame(images) } else null
+                if (jpeg != null) {
+                    display?.surface = null
+                    capturing = false
+                    nextFrameAt = SystemClock.elapsedRealtime() + 20_000L
+                }
+                if (keyguard.isKeyguardLocked) break
+                if (jpeg != null || now >= nextSessionCheckAt) {
+                    when (screenRequest(id, if (jpeg == null) "check" else "frame", jpeg)) {
+                        false -> break
+                        true -> failures = 0
+                        null -> if (++failures >= 2) break
+                    }
+                    nextSessionCheckAt = SystemClock.elapsedRealtime() + 5_000L
+                }
+                delay(if (capturing) 1_000L else 5_000L)
             }
         } catch (e: RuntimeException) {
             android.util.Log.w("ScreenShareService", "屏幕采集结束", e)
@@ -176,6 +194,7 @@ class ScreenShareService : Service() {
         private const val REQUEST_NOTIFICATION = 1010
         private const val SHARING_NOTIFICATION = 1011
         private const val ACTION_STOP = "com.yuan.appmdm.guard.STOP_SCREEN_SHARE"
+        const val EXTRA_REQUEST_ID = "com.yuan.appmdm.guard.SCREEN_SHARE_REQUEST_ID"
 
         fun start(context: Context, id: String, permission: Intent) {
             ContextCompat.startForegroundService(context, Intent(context, ScreenShareService::class.java)
@@ -188,21 +207,21 @@ class ScreenShareService : Service() {
             )
         }
 
-        fun showRequest(context: Context, pending: Boolean) {
+        fun showRequest(context: Context, requestId: String) {
             val notifications = context.getSystemService(NotificationManager::class.java)
-            if (!pending) {
+            if (requestId.isEmpty()) {
                 notifications.cancel(REQUEST_NOTIFICATION)
                 return
             }
             createChannel(context)
             val openApp = PendingIntent.getActivity(
-                context, 3011, Intent(context, MainActivity::class.java),
+                context, 3011, Intent(context, MainActivity::class.java).putExtra(EXTRA_REQUEST_ID, requestId),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )
             notifications.notify(REQUEST_NOTIFICATION, NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_yuan_launcher)
                 .setContentTitle("管理后台请求屏幕共享")
-                .setContentText("打开设备端控制台确认")
+                .setContentText("轻触打开 Android 屏幕共享授权")
                 .setContentIntent(openApp)
                 .setOnlyAlertOnce(true)
                 .setAutoCancel(true)

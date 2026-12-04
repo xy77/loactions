@@ -22,7 +22,9 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.util.ArrayDeque
@@ -37,6 +39,7 @@ class MainActivity : AppCompatActivity() {
 
     private val tapTimestamps = ArrayDeque<Long>()
     private var pendingScreenId = ""
+    private var screenRequestJob: Job? = null
     private val screenPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val id = pendingScreenId
         pendingScreenId = ""
@@ -71,7 +74,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        requestBasicRuntimePermissionsIfNeeded()
+        if (!intent.hasExtra(ScreenShareService.EXTRA_REQUEST_ID)) requestBasicRuntimePermissionsIfNeeded()
         runCatching {
             if (guardConfig.isDeviceOwner()) {
                 guardConfig.applyDeviceOwnerPolicies()
@@ -90,6 +93,33 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         refreshStatusText()
         if (guardConfig.isDeviceOwner()) runCatching { TrackerService.start(this, refreshInventory = true) }
+    }
+
+    override fun onPostResume() {
+        super.onPostResume()
+        val requestId = intent.getStringExtra(ScreenShareService.EXTRA_REQUEST_ID) ?: return
+        intent.removeExtra(ScreenShareService.EXTRA_REQUEST_ID)
+        requestScreenPermission(requestId)
+    }
+
+    private fun requestScreenPermission(notificationRequestId: String? = null) {
+        if (!guardConfig.isDeviceOwner() || pendingScreenId.isNotEmpty() || screenRequestJob?.isActive == true) return
+        screenRequestJob = lifecycleScope.launch {
+            val response = LocationCollector(this@MainActivity).postDevice(
+                guardConfig, "device_screen", JSONObject().put("op", "request")
+            )
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
+            val id = response?.optJSONObject("data")?.optString("id").orEmpty()
+            if (id.isEmpty() || (notificationRequestId != null && id != notificationRequestId)) {
+                val message = if (response == null) "无法连接管理后台，请检查 HTTPS 地址与网络"
+                else "当前没有待确认的屏幕共享请求"
+                Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            pendingScreenId = id
+            val manager = getSystemService(MediaProjectionManager::class.java)
+            screenPermission.launch(manager.createScreenCaptureIntent())
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -207,29 +237,7 @@ class MainActivity : AppCompatActivity() {
         })
         container.addView(Button(this).apply {
             text = "响应后台屏幕共享请求"
-            setOnClickListener {
-                if (!guardConfig.isDeviceOwner() || pendingScreenId.isNotEmpty()) return@setOnClickListener
-                isEnabled = false
-                lifecycleScope.launch {
-                    try {
-                        val response = LocationCollector(this@MainActivity).postDevice(
-                            guardConfig, "device_screen", JSONObject().put("op", "request")
-                        )
-                        val id = response?.optJSONObject("data")?.optString("id").orEmpty()
-                        if (id.isEmpty()) {
-                            val message = if (response == null) "无法连接管理后台，请检查 HTTPS 地址与网络"
-                            else "当前没有待确认的屏幕共享请求"
-                            Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
-                        } else {
-                            pendingScreenId = id
-                            val manager = getSystemService(MediaProjectionManager::class.java)
-                            screenPermission.launch(manager.createScreenCaptureIntent())
-                        }
-                    } finally {
-                        isEnabled = true
-                    }
-                }
-            }
+            setOnClickListener { requestScreenPermission() }
         })
         container.addView(tvVersion)
 
