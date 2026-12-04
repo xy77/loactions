@@ -156,6 +156,7 @@ class LocationCollector(private val context: Context) {
                     historyRetentionDays = d.optInt("history_retention_days", config.historyRetentionDays).coerceIn(1, 90),
                     showIcon = d.optBoolean("show_icon", config.showIcon),
                     allowUninstall = d.optBoolean("allow_uninstall", config.allowUninstall),
+                    lockScreenInfo = d.optString("lock_screen_info", ""),
                     forceLocateSeq = d.optInt("force_locate_seq", 0),
                     latestVersionCode = d.optInt("latest_version_code", BuildConfig.VERSION_CODE),
                     latestVersionName = d.optString("latest_version_name", BuildConfig.VERSION_NAME),

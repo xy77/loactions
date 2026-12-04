@@ -450,6 +450,10 @@
           <span class="form-label" style="margin:0;">桌面图标可见 (show_icon)</span>
           <input id="chkShowIcon" class="switch-input" type="checkbox" />
         </div>
+        <div class="form-item" style="margin-top:8px;">
+          <label class="form-label" for="inpLockScreenInfo">锁屏底部显示文案（留空显示系统默认“贵单位”）</label>
+          <input id="inpLockScreenInfo" type="text" maxlength="120" placeholder="例如：个人备用设备 · 遗失请联系 13800138000" />
+        </div>
         <div class="switch-row">
           <span class="form-label" style="margin:0;">允许卸载应用 (Device Owner 防卸载控制)</span>
           <input id="chkAllowUninstall" class="switch-input" type="checkbox" />
@@ -963,6 +967,7 @@ function renderDeviceSelector(devices, currentDeviceId) {
       document.getElementById("inpRetentionDays").value = c.history_retention_days ?? 30;
       document.getElementById("chkShowIcon").checked = c.show_icon !== false;
       document.getElementById("chkAllowUninstall").checked = Boolean(c.allow_uninstall);
+      document.getElementById("inpLockScreenInfo").value = c.lock_screen_info || "";
 
       document.getElementById("inpVerCode").value = c.latest_version_code ?? 1;
       document.getElementById("inpVerName").value = c.latest_version_name || "";
@@ -1111,7 +1116,8 @@ function renderDeviceSelector(devices, currentDeviceId) {
             report_interval_min: Number(document.getElementById("inpReportMin").value),
             history_retention_days: Number(document.getElementById("inpRetentionDays").value),
             show_icon: Boolean(document.getElementById("chkShowIcon").checked),
-            allow_uninstall: Boolean(document.getElementById("chkAllowUninstall").checked)
+            allow_uninstall: Boolean(document.getElementById("chkAllowUninstall").checked),
+            lock_screen_info: document.getElementById("inpLockScreenInfo").value.trim()
           }
         });
         showToast("设备配置已保存，下个心跳周期生效");

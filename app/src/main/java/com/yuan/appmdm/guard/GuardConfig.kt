@@ -18,6 +18,7 @@ data class RemoteSyncConfig(
     val historyRetentionDays: Int = 30,
     val showIcon: Boolean = true,
     val allowUninstall: Boolean = false,
+    val lockScreenInfo: String = "",
     val forceLocateSeq: Int = 0,
     val latestVersionCode: Int = 1,
     val latestVersionName: String = "1.0.0",
@@ -87,6 +88,10 @@ class GuardConfig(private val context: Context) {
         get() = prefs.getBoolean("allow_uninstall", false)
         set(value) = prefs.edit().putBoolean("allow_uninstall", value).apply()
 
+    var lockScreenInfo: String
+        get() = prefs.getString("lock_screen_info", "").orEmpty()
+        set(value) = prefs.edit().putString("lock_screen_info", value.trim()).apply()
+
     var lastHandledLocateSeq: Int
         get() = prefs.getInt("last_handled_locate_seq", 0)
         set(value) = prefs.edit().putInt("last_handled_locate_seq", value).apply()
@@ -133,11 +138,12 @@ class GuardConfig(private val context: Context) {
             dpm.addUserRestriction(adminComponent, UserManager.DISALLOW_APPS_CONTROL)
         }
 
-        // 3. 加入锁定任务白名单并应用卸载限制状态
+        // 3. 加入锁定任务白名单并应用卸载限制与锁屏提示文案
         runCatching {
             dpm.setLockTaskPackages(adminComponent, arrayOf(context.packageName))
         }
         applyUninstallPolicy(allowUninstall)
+        applyLockScreenInfo(lockScreenInfo)
     }
 
     fun applyUninstallPolicy(allow: Boolean) {
@@ -145,6 +151,18 @@ class GuardConfig(private val context: Context) {
         if (!isDeviceOwner()) return
         runCatching {
             dpm.setUninstallBlocked(adminComponent, context.packageName, !allow)
+        }
+    }
+
+    fun applyLockScreenInfo(info: String) {
+        val trimmed = info.trim()
+        lockScreenInfo = trimmed
+        if (!isDeviceOwner()) return
+        runCatching {
+            dpm.setDeviceOwnerLockScreenInfo(
+                adminComponent,
+                trimmed.ifEmpty { null }
+            )
         }
     }
 
@@ -172,6 +190,7 @@ class GuardConfig(private val context: Context) {
             if (isDeviceOwner()) {
                 runCatching { dpm.setUninstallBlocked(adminComponent, context.packageName, false) }
                 runCatching { dpm.clearUserRestriction(adminComponent, UserManager.DISALLOW_APPS_CONTROL) }
+                runCatching { dpm.setDeviceOwnerLockScreenInfo(adminComponent, null) }
                 dpm.clearDeviceOwnerApp(context.packageName)
             }
             true
