@@ -13,14 +13,13 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
-    <application
-        android:allowBackup="true"
-        android:icon="@mipmap/ic_launcher"
-        android:label="@string/app_name"
-        android:roundIcon="@mipmap/ic_launcher_round"
-        android:supportsRtl="true"
-        android:theme="@style/Theme.YuanGuard"
-        android:usesCleartextTraffic="true">
+<application
+    android:allowBackup="true"
+    android:icon="@drawable/ic_yuan_launcher"
+    android:label="@string/app_name"
+    android:supportsRtl="true"
+    android:theme="@style/Theme.YuanGuard"
+    android:usesCleartextTraffic="true">
 
         <activity
             android:name=".MainActivity"
@@ -39,13 +38,13 @@
         </activity>
 
         <activity-alias
-            android:name=".LauncherAlias"
-            android:enabled="true"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher"
-            android:label="@string/app_name"
-            android:roundIcon="@mipmap/ic_launcher_round"
-            android:targetActivity=".MainActivity">
+    android:name=".LauncherAlias"
+    android:enabled="true"
+    android:exported="true"
+    android:icon="@drawable/ic_yuan_launcher"
+    android:label="@string/app_name"
+    android:targetActivity=".MainActivity">
+        
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
