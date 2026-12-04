@@ -19,7 +19,7 @@ class GuardReceiver : BroadcastReceiver() {
                 TrackerService.start(context)
             }
             "${context.packageName}.ACTION_INSTALL_RESULT" -> {
-                val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.EXTRA_STATUS_FAILURE)
+                val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
                 if (status == PackageInstaller.STATUS_SUCCESS) {
                     TrackerService.start(context)
                 }
