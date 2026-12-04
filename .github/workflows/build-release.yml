@@ -24,14 +24,23 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Configure SDK Path
+      - name: Setup Android SDK via CLI
         run: |
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           echo "sdk.dir=$SDK_DIR" > local.properties
-          cat local.properties
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+
+          SDKMANAGER=$(find "$SDK_DIR" -path "*/cmdline-tools/*/bin/sdkmanager" -type f 2>/dev/null | head -n 1)
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER=$(command -v sdkmanager || true)
+          fi
+
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" "platforms;android-34" "build-tools;34.0.0" "platform-tools" >/dev/null || true
+          fi
+
+          ls -la "$SDK_DIR/platforms" || true
 
       - name: Decode Release Keystore
         if: env.KEYSTORE_BASE64 != ''
@@ -49,7 +58,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          gradle assembleRelease --no-daemon --info | tee build.log
+          gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
 
       - name: Print Failure Tail if Build Failed
         if: failure() && steps.build_apk.outcome == 'failure'
