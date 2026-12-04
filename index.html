@@ -18,7 +18,6 @@
       --primary-pressed: #0958d9;
       --danger: #dc2626;
       --ok: #16a34a;
-      --warn: #d97706;
       --safe-top: env(safe-area-inset-top, 0px);
       --safe-bottom: env(safe-area-inset-bottom, 0px);
     }
@@ -224,8 +223,8 @@
     .modal-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(17, 24, 39, 0.55);
-      backdrop-filter: blur(4px);
+      background: rgba(17, 24, 39, 0.58);
+      backdrop-filter: blur(6px);
       display: none;
       align-items: center;
       justify-content: center;
@@ -246,6 +245,10 @@
       border-radius: 18px;
       padding: 18px;
       box-shadow: 0 20px 48px rgba(0, 0, 0, 0.25);
+    }
+
+    .login-box {
+      max-width: 360px;
     }
 
     .modal-header {
@@ -362,12 +365,12 @@
 
       <div class="floating-card">
         <div class="status-row">
-          <span id="pillTime" class="status-pill">暂无定位</span>
+          <span id="pillTime" class="status-pill">未登录</span>
           <span id="pillBattery">电量: --</span>
           <span id="pillAccuracy">精度: --</span>
           <span id="pillVersion">版本: --</span>
         </div>
-        <div id="tvAddress" class="address-line">等待加载位置数据...</div>
+        <div id="tvAddress" class="address-line">请先登录以查看位置</div>
         <div id="tvCoord" class="coord-line">WGS-84: --, -- · GCJ-02: --, --</div>
         <div class="control-strip">
           <select id="selHours" class="range-select" aria-label="轨迹时间范围">
@@ -384,44 +387,21 @@
     </main>
   </div>
 
-  <!-- 登录与基础环境设置弹窗 -->
+  <!-- 登录门禁（未登录前仅展示密码输入） -->
   <div id="loginModal" class="modal-backdrop">
-    <div class="modal-box">
+    <div class="modal-box login-box">
       <div class="modal-header">
-        <div class="modal-title">连接与登录</div>
+        <div class="modal-title">身份验证</div>
       </div>
-
-      <div class="section-card">
-        <div class="section-title">端点与高德 JS API 配置（保存至本机浏览器）</div>
-        <div class="form-item">
-          <label class="form-label" for="cfgApiUrl">uniCloud 云函数 URL</label>
-          <input id="cfgApiUrl" type="url" placeholder="https://.../App-MDM-api" />
-        </div>
-        <div class="form-grid">
-          <div class="form-item">
-            <label class="form-label" for="cfgAmapKey">高德 Web JS Key</label>
-            <input id="cfgAmapKey" type="text" placeholder="高德 Key" />
-          </div>
-          <div class="form-item">
-            <label class="form-label" for="cfgAmapSec">高德安全密钥 (可选)</label>
-            <input id="cfgAmapSec" type="text" placeholder="securityJsCode" />
-          </div>
-        </div>
-        <button id="btnSaveEnv" class="btn btn-secondary" type="button" style="width:100%;">保存端点与地图配置</button>
+      <div class="form-item">
+        <label class="form-label" for="loginPassword">管理密码</label>
+        <input id="loginPassword" type="password" placeholder="请输入管理密码" autocomplete="current-password" />
       </div>
-
-      <div class="section-card">
-        <div class="section-title">管理端密码登录</div>
-        <div class="form-item">
-          <label class="form-label" for="loginPassword">管理密码</label>
-          <input id="loginPassword" type="password" placeholder="输入管理密码（默认 Guard@2026#）" />
-        </div>
-        <button id="btnLogin" class="btn btn-primary" type="button" style="width:100%;">登录</button>
-      </div>
+      <button id="btnLogin" class="btn btn-primary" type="button" style="width:100%;">进入系统</button>
     </div>
   </div>
 
-  <!-- 一体化远程管理后台弹窗 -->
+  <!-- 登录后方可查看与编辑的控制台 -->
   <div id="adminModal" class="modal-backdrop">
     <div class="modal-box">
       <div class="modal-header">
@@ -491,6 +471,25 @@
       </div>
 
       <div class="section-card">
+        <div class="section-title">本机浏览器端点与高德配置（已登录后可覆盖）</div>
+        <div class="form-item">
+          <label class="form-label" for="cfgApiUrl">uniCloud 云函数 URL</label>
+          <input id="cfgApiUrl" type="url" />
+        </div>
+        <div class="form-grid">
+          <div class="form-item">
+            <label class="form-label" for="cfgAmapKey">高德 Web JS Key</label>
+            <input id="cfgAmapKey" type="text" />
+          </div>
+          <div class="form-item">
+            <label class="form-label" for="cfgAmapSec">高德安全密钥 (可选)</label>
+            <input id="cfgAmapSec" type="text" />
+          </div>
+        </div>
+        <button id="btnSaveEnv" class="btn btn-secondary" type="button" style="width:100%;">保存本机端点与地图配置</button>
+      </div>
+
+      <div class="section-card">
         <div class="section-title">修改管理密码（修改后所有设备/会话强制重登）</div>
         <div class="form-grid">
           <div class="form-item">
@@ -531,8 +530,7 @@
       marker: null,
       polyline: null,
       geocoder: null,
-      amapLoadedKey: "",
-      pollTimer: null
+      amapLoadedKey: ""
     };
 
     function showToast(msg) {
@@ -566,13 +564,7 @@
       }
     }
 
-    function openLoginModal(prefillEnv = true) {
-      const env = getEnvConfig();
-      if (prefillEnv) {
-        document.getElementById("cfgApiUrl").value = env.apiUrl;
-        document.getElementById("cfgAmapKey").value = env.amapKey;
-        document.getElementById("cfgAmapSec").value = env.amapSec;
-      }
+    function openLoginModal() {
       document.getElementById("loginPassword").value = "";
       document.getElementById("loginModal").classList.add("show");
     }
@@ -586,16 +578,12 @@
       state.config = null;
       document.getElementById("adminModal").classList.remove("show");
       document.getElementById("onlineDot").classList.add("offline");
-      openLoginModal(true);
+      openLoginModal();
       showToast("登录已失效，请重新登录");
     }
 
     async function apiRequest(action, { method = "GET", query = {}, body = null } = {}) {
       const env = getEnvConfig();
-      if (!env.apiUrl) {
-        openLoginModal(true);
-        throw new Error("未配置云函数 URL");
-      }
       const urlObj = new URL(env.apiUrl);
       urlObj.searchParams.set("action", action);
       Object.entries(query).forEach(([k, v]) => {
@@ -797,7 +785,7 @@
 
     async function refreshDashboard({ focusLatest = false } = {}) {
       if (!state.token) {
-        openLoginModal(true);
+        openLoginModal();
         return null;
       }
       const hours = Number(document.getElementById("selHours").value || 24);
@@ -846,6 +834,8 @@
       const data = await refreshDashboard({ focusLatest: false });
       if (!data || !data.config) return;
       const c = data.config;
+      const env = getEnvConfig();
+
       document.getElementById("inpPollSec").value = c.poll_interval_sec;
       document.getElementById("inpReportMin").value = c.report_interval_min;
       document.getElementById("inpRetentionDays").value = c.history_retention_days;
@@ -859,43 +849,21 @@
       document.getElementById("txtDeviceSecret").value = c.device_secret || "";
       await renderEscapeCodeInfo(c.device_secret || "");
 
+      document.getElementById("cfgApiUrl").value = env.apiUrl;
+      document.getElementById("cfgAmapKey").value = env.amapKey;
+      document.getElementById("cfgAmapSec").value = env.amapSec;
+
       document.getElementById("inpOldPwd").value = "";
       document.getElementById("inpNewPwd").value = "";
       document.getElementById("adminModal").classList.add("show");
     }
 
-    // 事件绑定
-    document.getElementById("btnSaveEnv").addEventListener("click", async () => {
-      const apiUrl = document.getElementById("cfgApiUrl").value.trim();
-      const amapKey = document.getElementById("cfgAmapKey").value.trim();
-      const amapSec = document.getElementById("cfgAmapSec").value.trim();
-      if (!apiUrl) {
-        showToast("请填写云函数 URL");
-        return;
-      }
-      saveEnvConfig(apiUrl, amapKey, amapSec);
-      state.amapLoadedKey = "";
-      showToast("端点与地图配置已保存");
-      if (state.token) {
-        closeLoginModal();
-        await refreshDashboard({ focusLatest: true });
-      }
-    });
-
     document.getElementById("btnLogin").addEventListener("click", async () => {
-      const apiUrl = document.getElementById("cfgApiUrl").value.trim();
-      const amapKey = document.getElementById("cfgAmapKey").value.trim();
-      const amapSec = document.getElementById("cfgAmapSec").value.trim();
       const password = document.getElementById("loginPassword").value;
-      if (!apiUrl) {
-        showToast("请先填写云函数 URL");
-        return;
-      }
       if (!password) {
         showToast("请输入管理密码");
         return;
       }
-      saveEnvConfig(apiUrl, amapKey, amapSec);
       try {
         const res = await apiRequest("login", {
           method: "POST",
@@ -910,15 +878,20 @@
       }
     });
 
+    document.getElementById("loginPassword").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        document.getElementById("btnLogin").click();
+      }
+    });
+
     document.getElementById("btnLocateNow").addEventListener("click", async () => {
       const btn = document.getElementById("btnLocateNow");
       if (!state.token) {
-        openLoginModal(true);
+        openLoginModal();
         return;
       }
       btn.disabled = true;
       btn.textContent = "定位中...";
-      clearInterval(state.pollTimer);
 
       const prevTs = Number(state.latestLocation?.timestamp || 0);
       try {
@@ -961,7 +934,7 @@
     document.getElementById("btnRelogin").addEventListener("click", () => {
       setToken("");
       document.getElementById("onlineDot").classList.add("offline");
-      openLoginModal(true);
+      openLoginModal();
     });
 
     document.getElementById("btnOpenAdmin").addEventListener("click", async () => {
@@ -974,6 +947,20 @@
 
     document.getElementById("btnCloseAdmin").addEventListener("click", () => {
       document.getElementById("adminModal").classList.remove("show");
+    });
+
+    document.getElementById("btnSaveEnv").addEventListener("click", async () => {
+      const apiUrl = document.getElementById("cfgApiUrl").value.trim();
+      const amapKey = document.getElementById("cfgAmapKey").value.trim();
+      const amapSec = document.getElementById("cfgAmapSec").value.trim();
+      if (!apiUrl) {
+        showToast("云函数 URL 不能为空");
+        return;
+      }
+      saveEnvConfig(apiUrl, amapKey, amapSec);
+      state.amapLoadedKey = "";
+      showToast("本机端点与地图配置已保存");
+      await refreshDashboard({ focusLatest: true });
     });
 
     document.getElementById("btnSaveConfig").addEventListener("click", async () => {
@@ -1037,10 +1024,9 @@
       }
     });
 
-    // 启动初始化
     (async function boot() {
       if (!state.token) {
-        openLoginModal(true);
+        openLoginModal();
         return;
       }
       try {
