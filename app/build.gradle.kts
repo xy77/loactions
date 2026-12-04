@@ -31,23 +31,23 @@ android {
         )
     }
 
-signingConfigs {
-    create("release") {
-        val keystorePath = System.getenv("RELEASE_KEYSTORE_PATH")
-        if (!keystorePath.isNullOrBlank()) {
-            storeFile = file(keystorePath)
-            storeType = "PKCS12"
-            storePassword = System.getenv("KEYSTORE_PASSWORD") ?: ""
-            keyAlias = System.getenv("KEY_ALIAS") ?: "yuan_release"
-            keyPassword = System.getenv("KEY_PASSWORD") ?: ""
+    signingConfigs {
+        create("release") {
+            val keystorePath = System.getenv("RELEASE_KEYSTORE_PATH")
+            if (!keystorePath.isNullOrBlank()) {
+                storeFile = file(keystorePath)
+                storeType = "PKCS12"
+                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: ""
+                keyAlias = System.getenv("KEY_ALIAS") ?: "yuan_release"
+                keyPassword = System.getenv("KEY_PASSWORD") ?: ""
+            }
         }
     }
-}
 
     buildTypes {
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
+            isMinifyEnabled = false
+            isShrinkResources = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -79,6 +79,7 @@ signingConfigs {
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 }
