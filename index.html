@@ -582,7 +582,7 @@
       showToast("登录已失效，请重新登录");
     }
 
-    async function apiRequest(action, { method = "GET", query = {}, body = null } = {}) {
+    async function apiRequest(action, { query = {}, body = {} } = {}) {
       const env = getEnvConfig();
       const urlObj = new URL(env.apiUrl);
       urlObj.searchParams.set("action", action);
@@ -590,25 +590,42 @@
         if (v !== undefined && v !== null) urlObj.searchParams.set(k, String(v));
       });
 
-      const headers = { "Content-Type": "application/json" };
+      const payload = Object.assign({}, body || {});
+      payload.action = action;
       if (state.token) {
-        headers["Authorization"] = `Bearer ${state.token}`;
+        payload.token = state.token;
       }
 
       const resp = await fetch(urlObj.toString(), {
-        method,
-        headers,
-        body: method === "POST" ? JSON.stringify(body || {}) : undefined
+        method: "POST",
+        headers: {
+          "Content-Type": "text/plain;charset=UTF-8"
+        },
+        body: JSON.stringify(payload)
       });
 
-      if (resp.status === 401) {
+      const rawText = await resp.text();
+      let json = {};
+      let statusCode = resp.status;
+      try {
+        const parsed = JSON.parse(rawText);
+        if (parsed && typeof parsed.body === "string" && parsed.statusCode !== undefined) {
+          statusCode = Number(parsed.statusCode) || resp.status;
+          json = JSON.parse(parsed.body);
+        } else {
+          json = parsed;
+        }
+      } catch (e) {
+        throw new Error(`响应解析失败 (${resp.status})`);
+      }
+
+      if (statusCode === 401 || json.code === "UNAUTHORIZED") {
         handleUnauthorized();
         throw new Error("UNAUTHORIZED");
       }
 
-      const json = await resp.json().catch(() => ({}));
-      if (!resp.ok || json.ok === false) {
-        throw new Error(json.message || `请求失败 (${resp.status})`);
+      if (statusCode < 200 || statusCode >= 300 || json.ok === false) {
+        throw new Error(json.message || `请求失败 (${statusCode})`);
       }
       return json.data;
     }
@@ -790,8 +807,7 @@
       }
       const hours = Number(document.getElementById("selHours").value || 24);
       const data = await apiRequest("admin_dashboard", {
-        method: "GET",
-        query: { hours, limit: 800 }
+        body: { hours, limit: 800 }
       });
       state.config = data.config;
       state.latestLocation = data.latest_location;
@@ -866,7 +882,6 @@
       }
       try {
         const res = await apiRequest("login", {
-          method: "POST",
           body: { password }
         });
         setToken(res.token);
@@ -895,7 +910,7 @@
 
       const prevTs = Number(state.latestLocation?.timestamp || 0);
       try {
-        await apiRequest("admin_trigger_locate", { method: "POST" });
+        await apiRequest("admin_trigger_locate", { body: {} });
         showToast("已下发立即定位指令，等待设备上报...");
         const deadline = Date.now() + 30_000;
         let updated = false;
@@ -966,7 +981,6 @@
     document.getElementById("btnSaveConfig").addEventListener("click", async () => {
       try {
         await apiRequest("admin_update_config", {
-          method: "POST",
           body: {
             poll_interval_sec: Number(document.getElementById("inpPollSec").value),
             report_interval_min: Number(document.getElementById("inpReportMin").value),
@@ -984,7 +998,6 @@
     document.getElementById("btnPublishUpdate").addEventListener("click", async () => {
       try {
         await apiRequest("admin_update_config", {
-          method: "POST",
           body: {
             latest_version_code: Number(document.getElementById("inpVerCode").value),
             latest_version_name: document.getElementById("inpVerName").value.trim(),
@@ -1014,7 +1027,6 @@
       const new_password = document.getElementById("inpNewPwd").value;
       try {
         await apiRequest("admin_change_password", {
-          method: "POST",
           body: { current_password, new_password }
         });
         showToast("密码已修改，请重新登录");
