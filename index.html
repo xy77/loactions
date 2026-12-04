@@ -1,0 +1,1056 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Yuan 定位" />
+  <title>Yuan · 定位与远程控制</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --text: #111827;
+      --sub: #6b7280;
+      --line: #e5e7eb;
+      --primary: #1677ff;
+      --primary-pressed: #0958d9;
+      --danger: #dc2626;
+      --ok: #16a34a;
+      --warn: #d97706;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      overflow: hidden;
+    }
+
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+    }
+
+    .top-bar {
+      padding-top: calc(10px + var(--safe-top));
+      padding-left: 14px;
+      padding-right: 14px;
+      padding-bottom: 10px;
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      z-index: 20;
+    }
+
+    .top-title {
+      font-size: 16px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--ok);
+      display: inline-block;
+    }
+
+    .dot.offline {
+      background: #9ca3af;
+    }
+
+    .top-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .btn {
+      border: none;
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      transition: transform 0.08s ease, opacity 0.15s ease;
+    }
+
+    .btn:active {
+      transform: scale(0.97);
+    }
+
+    .btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #fff;
+    }
+
+    .btn-primary:active {
+      background: var(--primary-pressed);
+    }
+
+    .btn-secondary {
+      background: #eef2ff;
+      color: var(--primary);
+    }
+
+    .btn-ghost {
+      background: #f3f4f6;
+      color: var(--text);
+    }
+
+    .btn-danger {
+      background: #fee2e2;
+      color: var(--danger);
+    }
+
+    .main-stage {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      overflow: hidden;
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+    }
+
+    .floating-card {
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: calc(12px + var(--safe-bottom));
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(14px);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 12px 14px;
+      box-shadow: 0 10px 28px rgba(17, 24, 39, 0.12);
+      z-index: 15;
+    }
+
+    .status-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 12px;
+      font-size: 12px;
+      color: var(--sub);
+      margin-bottom: 8px;
+    }
+
+    .status-pill {
+      background: #f3f4f6;
+      color: var(--text);
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+
+    .address-line {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+      line-height: 1.4;
+      margin-bottom: 4px;
+    }
+
+    .coord-line {
+      font-size: 12px;
+      color: var(--sub);
+      margin-bottom: 10px;
+      word-break: break-all;
+    }
+
+    .control-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    select, input {
+      width: 100%;
+      border: 1px solid #d1d5db;
+      border-radius: 10px;
+      padding: 9px 11px;
+      font-size: 14px;
+      color: var(--text);
+      background: #fff;
+      outline: none;
+    }
+
+    select:focus, input:focus {
+      border-color: var(--primary);
+    }
+
+    .range-select {
+      width: auto;
+      padding: 7px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      border-radius: 9px;
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(17, 24, 39, 0.55);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+
+    .modal-backdrop.show {
+      display: flex;
+    }
+
+    .modal-box {
+      width: 100%;
+      max-width: 520px;
+      max-height: 88vh;
+      overflow-y: auto;
+      background: var(--card);
+      border-radius: 18px;
+      padding: 18px;
+      box-shadow: 0 20px 48px rgba(0, 0, 0, 0.25);
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+
+    .modal-title {
+      font-size: 17px;
+      font-weight: 700;
+    }
+
+    .section-card {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 12px;
+      background: #fafafa;
+    }
+
+    .section-title {
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 10px;
+      color: var(--text);
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .form-item {
+      margin-bottom: 10px;
+    }
+
+    .form-label {
+      display: block;
+      font-size: 12px;
+      color: var(--sub);
+      margin-bottom: 4px;
+    }
+
+    .switch-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 0;
+    }
+
+    .switch-input {
+      width: 46px;
+      height: 26px;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+
+    .escape-box {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      border-radius: 10px;
+      padding: 10px;
+      font-size: 12px;
+      line-height: 1.6;
+      margin-top: 8px;
+    }
+
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-weight: 700;
+    }
+
+    .toast {
+      position: fixed;
+      top: calc(16px + var(--safe-top));
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(17, 24, 39, 0.9);
+      color: #fff;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      z-index: 100;
+      display: none;
+      max-width: 90%;
+      text-align: center;
+    }
+
+    .toast.show {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <div id="toast" class="toast"></div>
+
+  <div class="app-shell">
+    <header class="top-bar">
+      <div class="top-title">
+        <span id="onlineDot" class="dot offline"></span>
+        <span>Yuan 定位</span>
+      </div>
+      <div class="top-actions">
+        <button id="btnLocateNow" class="btn btn-primary" type="button">立即刷新</button>
+        <button id="btnOpenAdmin" class="btn btn-secondary" type="button">控制台</button>
+      </div>
+    </header>
+
+    <main class="main-stage">
+      <div id="map"></div>
+
+      <div class="floating-card">
+        <div class="status-row">
+          <span id="pillTime" class="status-pill">暂无定位</span>
+          <span id="pillBattery">电量: --</span>
+          <span id="pillAccuracy">精度: --</span>
+          <span id="pillVersion">版本: --</span>
+        </div>
+        <div id="tvAddress" class="address-line">等待加载位置数据...</div>
+        <div id="tvCoord" class="coord-line">WGS-84: --, -- · GCJ-02: --, --</div>
+        <div class="control-strip">
+          <select id="selHours" class="range-select" aria-label="轨迹时间范围">
+            <option value="1">最近 1 小时</option>
+            <option value="6">最近 6 小时</option>
+            <option value="24" selected>最近 24 小时</option>
+            <option value="72">最近 3 天</option>
+            <option value="168">最近 7 天</option>
+          </select>
+          <button id="btnFocusLatest" class="btn btn-ghost" type="button">聚焦最新点</button>
+          <button id="btnRelogin" class="btn btn-ghost" type="button">退出登录</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- 登录与基础环境设置弹窗 -->
+  <div id="loginModal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div class="modal-title">连接与登录</div>
+      </div>
+
+      <div class="section-card">
+        <div class="section-title">端点与高德 JS API 配置（保存至本机浏览器）</div>
+        <div class="form-item">
+          <label class="form-label" for="cfgApiUrl">uniCloud 云函数 URL</label>
+          <input id="cfgApiUrl" type="url" placeholder="https://.../App-MDM-api" />
+        </div>
+        <div class="form-grid">
+          <div class="form-item">
+            <label class="form-label" for="cfgAmapKey">高德 Web JS Key</label>
+            <input id="cfgAmapKey" type="text" placeholder="高德 Key" />
+          </div>
+          <div class="form-item">
+            <label class="form-label" for="cfgAmapSec">高德安全密钥 (可选)</label>
+            <input id="cfgAmapSec" type="text" placeholder="securityJsCode" />
+          </div>
+        </div>
+        <button id="btnSaveEnv" class="btn btn-secondary" type="button" style="width:100%;">保存端点与地图配置</button>
+      </div>
+
+      <div class="section-card">
+        <div class="section-title">管理端密码登录</div>
+        <div class="form-item">
+          <label class="form-label" for="loginPassword">管理密码</label>
+          <input id="loginPassword" type="password" placeholder="输入管理密码（默认 Guard@2026#）" />
+        </div>
+        <button id="btnLogin" class="btn btn-primary" type="button" style="width:100%;">登录</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 一体化远程管理后台弹窗 -->
+  <div id="adminModal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div class="modal-title">远程控制与设备设置</div>
+        <button id="btnCloseAdmin" class="btn btn-ghost" type="button">关闭</button>
+      </div>
+
+      <div class="section-card">
+        <div class="section-title">运行周期与桌面图标</div>
+        <div class="form-grid">
+          <div class="form-item">
+            <label class="form-label" for="inpPollSec">心跳间隔 (秒, 5~3600)</label>
+            <input id="inpPollSec" type="number" min="5" max="3600" />
+          </div>
+          <div class="form-item">
+            <label class="form-label" for="inpReportMin">定时上报 (分钟, 1~1440)</label>
+            <input id="inpReportMin" type="number" min="1" max="1440" />
+          </div>
+        </div>
+        <div class="form-item">
+          <label class="form-label" for="inpRetentionDays">轨迹保留天数 (1~90)</label>
+          <input id="inpRetentionDays" type="number" min="1" max="90" />
+        </div>
+        <div class="switch-row">
+          <span class="form-label" style="margin:0;">安卓桌面图标显示 (show_icon)</span>
+          <input id="chkShowIcon" class="switch-input" type="checkbox" />
+        </div>
+        <button id="btnSaveConfig" class="btn btn-primary" type="button" style="width:100%; margin-top:8px;">保存运行配置</button>
+      </div>
+
+      <div class="section-card">
+        <div class="section-title">静默更新发布 (Device Owner 自动覆盖安装)</div>
+        <div class="form-grid">
+          <div class="form-item">
+            <label class="form-label" for="inpVerCode">目标 versionCode</label>
+            <input id="inpVerCode" type="number" min="1" />
+          </div>
+          <div class="form-item">
+            <label class="form-label" for="inpVerName">目标 versionName</label>
+            <input id="inpVerName" type="text" placeholder="1.0.1" />
+          </div>
+        </div>
+        <div class="form-item">
+          <label class="form-label" for="inpApkUrl">APK 下载直链</label>
+          <input id="inpApkUrl" type="url" placeholder="https://.../Yuan-release.apk" />
+        </div>
+        <div class="form-item">
+          <label class="form-label" for="inpUpdateNote">更新说明</label>
+          <input id="inpUpdateNote" type="text" placeholder="可选" />
+        </div>
+        <button id="btnPublishUpdate" class="btn btn-secondary" type="button" style="width:100%;">发布静默更新配置</button>
+      </div>
+
+      <div class="section-card">
+        <div class="section-title">设备密钥与超级管理员动态退出码</div>
+        <div class="form-item">
+          <label class="form-label">DEVICE_SECRET</label>
+          <div style="display:flex; gap:8px;">
+            <input id="txtDeviceSecret" type="text" readonly class="mono" />
+            <button id="btnCopySecret" class="btn btn-ghost" type="button">复制</button>
+          </div>
+        </div>
+        <div id="escapeInfoBox" class="escape-box">
+          当前小时盐值: <span id="txtHourSalt" class="mono">--</span><br />
+          当前 6 位动态退出码: <span id="txtEscapeCode" class="mono" style="font-size:15px; color:#1677ff;">------</span>
+        </div>
+      </div>
+
+      <div class="section-card">
+        <div class="section-title">修改管理密码（修改后所有设备/会话强制重登）</div>
+        <div class="form-grid">
+          <div class="form-item">
+            <label class="form-label" for="inpOldPwd">当前密码</label>
+            <input id="inpOldPwd" type="password" />
+          </div>
+          <div class="form-item">
+            <label class="form-label" for="inpNewPwd">新密码 (至少6位)</label>
+            <input id="inpNewPwd" type="password" />
+          </div>
+        </div>
+        <button id="btnChangePwd" class="btn btn-danger" type="button" style="width:100%;">确认修改密码</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const DEFAULTS = {
+      apiUrl: "https://env-00jxh249dhem.dev-hz.cloudbasefunction.cn/App-MDM-api",
+      amapKey: "a396677c421ae48948995f6fa713ace8",
+      amapSec: ""
+    };
+
+    const STORAGE_KEYS = {
+      apiUrl: "yuan_mdm_api_url",
+      amapKey: "yuan_mdm_amap_key",
+      amapSec: "yuan_mdm_amap_sec",
+      token: "yuan_mdm_admin_token"
+    };
+
+    const state = {
+      token: localStorage.getItem(STORAGE_KEYS.token) || "",
+      config: null,
+      latestLocation: null,
+      latestGcj: null,
+      locations: [],
+      map: null,
+      marker: null,
+      polyline: null,
+      geocoder: null,
+      amapLoadedKey: "",
+      pollTimer: null
+    };
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.classList.remove("show"), 2600);
+    }
+
+    function getEnvConfig() {
+      return {
+        apiUrl: (localStorage.getItem(STORAGE_KEYS.apiUrl) || DEFAULTS.apiUrl).trim(),
+        amapKey: (localStorage.getItem(STORAGE_KEYS.amapKey) || DEFAULTS.amapKey).trim(),
+        amapSec: (localStorage.getItem(STORAGE_KEYS.amapSec) || DEFAULTS.amapSec).trim()
+      };
+    }
+
+    function saveEnvConfig(apiUrl, amapKey, amapSec) {
+      localStorage.setItem(STORAGE_KEYS.apiUrl, apiUrl.trim());
+      localStorage.setItem(STORAGE_KEYS.amapKey, amapKey.trim());
+      localStorage.setItem(STORAGE_KEYS.amapSec, amapSec.trim());
+    }
+
+    function setToken(tok) {
+      state.token = tok || "";
+      if (state.token) {
+        localStorage.setItem(STORAGE_KEYS.token, state.token);
+      } else {
+        localStorage.removeItem(STORAGE_KEYS.token);
+      }
+    }
+
+    function openLoginModal(prefillEnv = true) {
+      const env = getEnvConfig();
+      if (prefillEnv) {
+        document.getElementById("cfgApiUrl").value = env.apiUrl;
+        document.getElementById("cfgAmapKey").value = env.amapKey;
+        document.getElementById("cfgAmapSec").value = env.amapSec;
+      }
+      document.getElementById("loginPassword").value = "";
+      document.getElementById("loginModal").classList.add("show");
+    }
+
+    function closeLoginModal() {
+      document.getElementById("loginModal").classList.remove("show");
+    }
+
+    function handleUnauthorized() {
+      setToken("");
+      state.config = null;
+      document.getElementById("adminModal").classList.remove("show");
+      document.getElementById("onlineDot").classList.add("offline");
+      openLoginModal(true);
+      showToast("登录已失效，请重新登录");
+    }
+
+    async function apiRequest(action, { method = "GET", query = {}, body = null } = {}) {
+      const env = getEnvConfig();
+      if (!env.apiUrl) {
+        openLoginModal(true);
+        throw new Error("未配置云函数 URL");
+      }
+      const urlObj = new URL(env.apiUrl);
+      urlObj.searchParams.set("action", action);
+      Object.entries(query).forEach(([k, v]) => {
+        if (v !== undefined && v !== null) urlObj.searchParams.set(k, String(v));
+      });
+
+      const headers = { "Content-Type": "application/json" };
+      if (state.token) {
+        headers["Authorization"] = `Bearer ${state.token}`;
+      }
+
+      const resp = await fetch(urlObj.toString(), {
+        method,
+        headers,
+        body: method === "POST" ? JSON.stringify(body || {}) : undefined
+      });
+
+      if (resp.status === 401) {
+        handleUnauthorized();
+        throw new Error("UNAUTHORIZED");
+      }
+
+      const json = await resp.json().catch(() => ({}));
+      if (!resp.ok || json.ok === false) {
+        throw new Error(json.message || `请求失败 (${resp.status})`);
+      }
+      return json.data;
+    }
+
+    function loadAmapIfNeeded() {
+      const env = getEnvConfig();
+      if (!env.amapKey) {
+        return Promise.reject(new Error("缺少高德 Web JS Key"));
+      }
+      if (window.AMap && state.amapLoadedKey === `${env.amapKey}|${env.amapSec}`) {
+        return Promise.resolve(window.AMap);
+      }
+      if (env.amapSec) {
+        window._AMapSecurityConfig = { securityJsCode: env.amapSec };
+      }
+      return new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(env.amapKey)}&plugin=AMap.Geocoder`;
+        script.async = true;
+        script.onload = () => {
+          if (window.AMap) {
+            state.amapLoadedKey = `${env.amapKey}|${env.amapSec}`;
+            state.map = new window.AMap.Map("map", {
+              zoom: 15,
+              viewMode: "2D"
+            });
+            state.geocoder = new window.AMap.Geocoder();
+            resolve(window.AMap);
+          } else {
+            reject(new Error("高德地图初始化失败"));
+          }
+        };
+        script.onerror = () => reject(new Error("高德地图脚本加载失败"));
+        document.head.appendChild(script);
+      });
+    }
+
+    function convertWgsToGcjBatch(points) {
+      return new Promise((resolve) => {
+        if (!window.AMap || !Array.isArray(points) || points.length === 0) {
+          resolve([]);
+          return;
+        }
+        const chunkSize = 40;
+        const chunks = [];
+        for (let i = 0; i < points.length; i += chunkSize) {
+          chunks.push(points.slice(i, i + chunkSize));
+        }
+        Promise.all(
+          chunks.map((chunk) => new Promise((resChunk) => {
+            const lnglats = chunk.map((p) => [Number(p.lng), Number(p.lat)]);
+            window.AMap.convertFrom(lnglats, "gps", (status, result) => {
+              if (status === "complete" && result && Array.isArray(result.locations)) {
+                resChunk(result.locations.map((loc, idx) => ({
+                  lng: loc.lng,
+                  lat: loc.lat,
+                  raw: chunk[idx]
+                })));
+              } else {
+                resChunk(chunk.map((p) => ({
+                  lng: Number(p.lng),
+                  lat: Number(p.lat),
+                  raw: p
+                })));
+              }
+            });
+          }))
+        ).then((parts) => resolve(parts.flat()));
+      });
+    }
+
+    function reverseGeocode(lng, lat) {
+      return new Promise((resolve) => {
+        if (!state.geocoder) {
+          resolve("");
+          return;
+        }
+        state.geocoder.getAddress([lng, lat], (status, result) => {
+          if (status === "complete" && result && result.regeocode) {
+            resolve(result.regeocode.formattedAddress || "");
+          } else {
+            resolve("");
+          }
+        });
+      });
+    }
+
+    function formatTime(ts) {
+      if (!ts) return "--";
+      const d = new Date(Number(ts));
+      const pad = (n) => String(n).padStart(2, "0");
+      return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    }
+
+    async function renderMapAndCards(latest, locations) {
+      const dot = document.getElementById("onlineDot");
+      const pillTime = document.getElementById("pillTime");
+      const pillBattery = document.getElementById("pillBattery");
+      const pillAccuracy = document.getElementById("pillAccuracy");
+      const pillVersion = document.getElementById("pillVersion");
+      const tvAddress = document.getElementById("tvAddress");
+      const tvCoord = document.getElementById("tvCoord");
+
+      if (!latest) {
+        dot.classList.add("offline");
+        pillTime.textContent = "暂无定位";
+        tvAddress.textContent = "设备尚未上报任何坐标";
+        tvCoord.textContent = "WGS-84: --, -- · GCJ-02: --, --";
+        return;
+      }
+
+      const ageSec = Math.max(0, Math.floor((Date.now() - Number(latest.timestamp || 0)) / 1000));
+      const onlineThreshold = Math.max(120, Number(state.config?.poll_interval_sec || 30) * 3);
+      if (ageSec <= onlineThreshold) {
+        dot.classList.remove("offline");
+      } else {
+        dot.classList.add("offline");
+      }
+
+      pillTime.textContent = `${formatTime(latest.timestamp)} (${latest.trigger_type === "manual" ? "手动" : "定时"})`;
+      pillBattery.textContent = `电量: ${latest.battery ?? "--"}%${latest.is_charging ? " ⚡" : ""}`;
+      pillAccuracy.textContent = `精度: ±${Math.round(Number(latest.accuracy || 0))}m`;
+      pillVersion.textContent = `版本: v${latest.app_version_code ?? "--"}`;
+
+      try {
+        await loadAmapIfNeeded();
+      } catch (err) {
+        tvAddress.textContent = `地图未就绪: ${err.message}`;
+        tvCoord.textContent = `WGS-84: ${Number(latest.lat).toFixed(6)}, ${Number(latest.lng).toFixed(6)}`;
+        return;
+      }
+
+      const orderedAsc = [...(locations || [])].sort((a, b) => Number(a.timestamp) - Number(b.timestamp));
+      const convertedAll = await convertWgsToGcjBatch(orderedAsc.length > 0 ? orderedAsc : [latest]);
+      const latestConverted = convertedAll[convertedAll.length - 1] || {
+        lng: Number(latest.lng),
+        lat: Number(latest.lat),
+        raw: latest
+      };
+
+      state.latestGcj = { lng: latestConverted.lng, lat: latestConverted.lat };
+      tvCoord.textContent = `WGS-84: ${Number(latest.lat).toFixed(6)}, ${Number(latest.lng).toFixed(6)} · GCJ-02: ${latestConverted.lat.toFixed(6)}, ${latestConverted.lng.toFixed(6)}`;
+
+      const addr = await reverseGeocode(latestConverted.lng, latestConverted.lat);
+      tvAddress.textContent = addr || `坐标 (${latestConverted.lat.toFixed(6)}, ${latestConverted.lng.toFixed(6)})`;
+
+      const centerPos = [latestConverted.lng, latestConverted.lat];
+      if (!state.marker) {
+        state.marker = new window.AMap.Marker({
+          position: centerPos,
+          map: state.map,
+          title: "当前设备位置"
+        });
+        state.map.setCenter(centerPos);
+      } else {
+        state.marker.setPosition(centerPos);
+      }
+
+      const path = convertedAll.map((item) => [item.lng, item.lat]);
+      if (state.polyline) {
+        state.map.remove(state.polyline);
+        state.polyline = null;
+      }
+      if (path.length >= 2) {
+        state.polyline = new window.AMap.Polyline({
+          path,
+          strokeColor: "#1677ff",
+          strokeWeight: 5,
+          strokeOpacity: 0.88
+        });
+        state.map.add(state.polyline);
+      }
+    }
+
+    async function refreshDashboard({ focusLatest = false } = {}) {
+      if (!state.token) {
+        openLoginModal(true);
+        return null;
+      }
+      const hours = Number(document.getElementById("selHours").value || 24);
+      const data = await apiRequest("admin_dashboard", {
+        method: "GET",
+        query: { hours, limit: 800 }
+      });
+      state.config = data.config;
+      state.latestLocation = data.latest_location;
+      state.locations = data.locations || [];
+
+      await renderMapAndCards(state.latestLocation, state.locations);
+      if (focusLatest && state.latestGcj && state.map) {
+        state.map.setZoomAndCenter(16, [state.latestGcj.lng, state.latestGcj.lat]);
+      }
+      return data;
+    }
+
+    async function sha256HexUpper(text) {
+      const buf = new TextEncoder().encode(text);
+      const hashBuf = await crypto.subtle.digest("SHA-256", buf);
+      return Array.from(new Uint8Array(hashBuf))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("")
+        .toUpperCase();
+    }
+
+    function currentHourSalt() {
+      const d = new Date();
+      const pad = (n) => String(n).padStart(2, "0");
+      return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}${pad(d.getHours())}`;
+    }
+
+    async function renderEscapeCodeInfo(secret) {
+      const salt = currentHourSalt();
+      document.getElementById("txtHourSalt").textContent = salt;
+      if (!secret) {
+        document.getElementById("txtEscapeCode").textContent = "------";
+        return;
+      }
+      const hex = await sha256HexUpper(`${secret.trim()}${salt}`);
+      document.getElementById("txtEscapeCode").textContent = hex.slice(0, 6);
+    }
+
+    async function openAdminModal() {
+      const data = await refreshDashboard({ focusLatest: false });
+      if (!data || !data.config) return;
+      const c = data.config;
+      document.getElementById("inpPollSec").value = c.poll_interval_sec;
+      document.getElementById("inpReportMin").value = c.report_interval_min;
+      document.getElementById("inpRetentionDays").value = c.history_retention_days;
+      document.getElementById("chkShowIcon").checked = Boolean(c.show_icon);
+
+      document.getElementById("inpVerCode").value = c.latest_version_code;
+      document.getElementById("inpVerName").value = c.latest_version_name || "";
+      document.getElementById("inpApkUrl").value = c.apk_download_url || "";
+      document.getElementById("inpUpdateNote").value = c.update_note || "";
+
+      document.getElementById("txtDeviceSecret").value = c.device_secret || "";
+      await renderEscapeCodeInfo(c.device_secret || "");
+
+      document.getElementById("inpOldPwd").value = "";
+      document.getElementById("inpNewPwd").value = "";
+      document.getElementById("adminModal").classList.add("show");
+    }
+
+    // 事件绑定
+    document.getElementById("btnSaveEnv").addEventListener("click", async () => {
+      const apiUrl = document.getElementById("cfgApiUrl").value.trim();
+      const amapKey = document.getElementById("cfgAmapKey").value.trim();
+      const amapSec = document.getElementById("cfgAmapSec").value.trim();
+      if (!apiUrl) {
+        showToast("请填写云函数 URL");
+        return;
+      }
+      saveEnvConfig(apiUrl, amapKey, amapSec);
+      state.amapLoadedKey = "";
+      showToast("端点与地图配置已保存");
+      if (state.token) {
+        closeLoginModal();
+        await refreshDashboard({ focusLatest: true });
+      }
+    });
+
+    document.getElementById("btnLogin").addEventListener("click", async () => {
+      const apiUrl = document.getElementById("cfgApiUrl").value.trim();
+      const amapKey = document.getElementById("cfgAmapKey").value.trim();
+      const amapSec = document.getElementById("cfgAmapSec").value.trim();
+      const password = document.getElementById("loginPassword").value;
+      if (!apiUrl) {
+        showToast("请先填写云函数 URL");
+        return;
+      }
+      if (!password) {
+        showToast("请输入管理密码");
+        return;
+      }
+      saveEnvConfig(apiUrl, amapKey, amapSec);
+      try {
+        const res = await apiRequest("login", {
+          method: "POST",
+          body: { password }
+        });
+        setToken(res.token);
+        closeLoginModal();
+        showToast("登录成功");
+        await refreshDashboard({ focusLatest: true });
+      } catch (err) {
+        showToast(err.message || "登录失败");
+      }
+    });
+
+    document.getElementById("btnLocateNow").addEventListener("click", async () => {
+      const btn = document.getElementById("btnLocateNow");
+      if (!state.token) {
+        openLoginModal(true);
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = "定位中...";
+      clearInterval(state.pollTimer);
+
+      const prevTs = Number(state.latestLocation?.timestamp || 0);
+      try {
+        await apiRequest("admin_trigger_locate", { method: "POST" });
+        showToast("已下发立即定位指令，等待设备上报...");
+        const deadline = Date.now() + 30_000;
+        let updated = false;
+        while (Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 3000));
+          const dash = await refreshDashboard({ focusLatest: false });
+          const curTs = Number(dash?.latest_location?.timestamp || 0);
+          if (curTs > prevTs) {
+            updated = true;
+            await refreshDashboard({ focusLatest: true });
+            showToast("已获取最新位置");
+            break;
+          }
+        }
+        if (!updated) {
+          showToast("30秒内未收到新坐标，设备可能正在定位或离线");
+        }
+      } catch (err) {
+        if (err.message !== "UNAUTHORIZED") {
+          showToast(err.message || "触发失败");
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "立即刷新";
+      }
+    });
+
+    document.getElementById("btnFocusLatest").addEventListener("click", async () => {
+      await refreshDashboard({ focusLatest: true });
+    });
+
+    document.getElementById("selHours").addEventListener("change", async () => {
+      await refreshDashboard({ focusLatest: false });
+    });
+
+    document.getElementById("btnRelogin").addEventListener("click", () => {
+      setToken("");
+      document.getElementById("onlineDot").classList.add("offline");
+      openLoginModal(true);
+    });
+
+    document.getElementById("btnOpenAdmin").addEventListener("click", async () => {
+      try {
+        await openAdminModal();
+      } catch (err) {
+        if (err.message !== "UNAUTHORIZED") showToast(err.message);
+      }
+    });
+
+    document.getElementById("btnCloseAdmin").addEventListener("click", () => {
+      document.getElementById("adminModal").classList.remove("show");
+    });
+
+    document.getElementById("btnSaveConfig").addEventListener("click", async () => {
+      try {
+        await apiRequest("admin_update_config", {
+          method: "POST",
+          body: {
+            poll_interval_sec: Number(document.getElementById("inpPollSec").value),
+            report_interval_min: Number(document.getElementById("inpReportMin").value),
+            history_retention_days: Number(document.getElementById("inpRetentionDays").value),
+            show_icon: Boolean(document.getElementById("chkShowIcon").checked)
+          }
+        });
+        showToast("运行配置已保存");
+        await refreshDashboard({ focusLatest: false });
+      } catch (err) {
+        if (err.message !== "UNAUTHORIZED") showToast(err.message);
+      }
+    });
+
+    document.getElementById("btnPublishUpdate").addEventListener("click", async () => {
+      try {
+        await apiRequest("admin_update_config", {
+          method: "POST",
+          body: {
+            latest_version_code: Number(document.getElementById("inpVerCode").value),
+            latest_version_name: document.getElementById("inpVerName").value.trim(),
+            apk_download_url: document.getElementById("inpApkUrl").value.trim(),
+            update_note: document.getElementById("inpUpdateNote").value.trim()
+          }
+        });
+        showToast("静默更新配置已发布");
+      } catch (err) {
+        if (err.message !== "UNAUTHORIZED") showToast(err.message);
+      }
+    });
+
+    document.getElementById("btnCopySecret").addEventListener("click", async () => {
+      const val = document.getElementById("txtDeviceSecret").value;
+      if (!val) return;
+      try {
+        await navigator.clipboard.writeText(val);
+        showToast("已复制 DEVICE_SECRET");
+      } catch (_) {
+        showToast("请长按输入框手动复制");
+      }
+    });
+
+    document.getElementById("btnChangePwd").addEventListener("click", async () => {
+      const current_password = document.getElementById("inpOldPwd").value;
+      const new_password = document.getElementById("inpNewPwd").value;
+      try {
+        await apiRequest("admin_change_password", {
+          method: "POST",
+          body: { current_password, new_password }
+        });
+        showToast("密码已修改，请重新登录");
+        handleUnauthorized();
+      } catch (err) {
+        if (err.message !== "UNAUTHORIZED") showToast(err.message);
+      }
+    });
+
+    // 启动初始化
+    (async function boot() {
+      if (!state.token) {
+        openLoginModal(true);
+        return;
+      }
+      try {
+        await refreshDashboard({ focusLatest: true });
+      } catch (err) {
+        if (err.message !== "UNAUTHORIZED") {
+          showToast(err.message || "初始化失败");
+        }
+      }
+    })();
+  </script>
+</body>
+</html>
