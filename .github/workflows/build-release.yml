@@ -77,6 +77,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      apk_url: ${{ steps.publish.outputs.apk_url }}
     concurrency:
       group: yuan-release-${{ needs.build.outputs.version_name }}
       cancel-in-progress: false
@@ -87,6 +89,7 @@ jobs:
           path: apk_out
 
       - name: Publish signed APK and checksum
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION_NAME: ${{ needs.build.outputs.version_name }}
@@ -112,3 +115,19 @@ jobs:
           gh release create "$tag" apk_out/Yuan-release.apk apk_out/SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Yuan $VERSION_NAME" \
             --generate-notes --notes-file "$notes"
+          printf 'apk_url=%s/%s/releases/download/%s/Yuan-release.apk\n' \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_OUTPUT"
+
+  pages:
+    name: Deploy GitHub Pages
+    needs: [build, release]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.release.result == 'success' || needs.release.result == 'skipped') }}
+    uses: ./.github/workflows/deploy-pages.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    with:
+      version_name: ${{ needs.build.outputs.version_name }}
+      version_code: ${{ needs.build.outputs.version_code }}
+      apk_url: ${{ needs.release.outputs.apk_url }}

@@ -80,42 +80,64 @@
       background: #9ca3af;
     }
 
-    .device-select {
-      width: 100%;
-      max-width: 220px;
-      padding: 6px 10px;
-      font-size: 13px;
-      font-weight: 700;
-      border-radius: 10px;
-      border: 1px solid #d1d5db;
-      background: #fff;
-      color: var(--text);
-    }
-
     .top-actions {
       display: flex;
       gap: 6px;
       flex-shrink: 0;
     }
 
-    .admin-menu { position: relative; }
-    .admin-menu summary { list-style: none; height: 100%; }
-    .admin-menu summary::-webkit-details-marker { display: none; }
-    .admin-menu summary::after { content: "▾"; font-size: 11px; }
-    .admin-menu-panel {
+    .dropdown { position: relative; min-width: 0; }
+    .dropdown summary { list-style: none; height: 100%; gap: 8px; }
+    .dropdown summary::-webkit-details-marker { display: none; }
+    .dropdown summary::after {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-right: 1.5px solid currentColor;
+      border-bottom: 1.5px solid currentColor;
+      transform: translateY(-2px) rotate(45deg);
+      flex: 0 0 auto;
+    }
+    .dropdown[open] summary::after { transform: translateY(2px) rotate(225deg); }
+    .dropdown-panel {
       position: absolute;
       top: calc(100% + 8px);
       right: 0;
-      min-width: 164px;
-      padding: 5px;
-      background: var(--card);
-      border: 1px solid var(--line);
-      border-radius: 12px;
-      box-shadow: 0 8px 24px rgba(17, 24, 39, 0.15);
+      width: max-content;
+      min-width: 170px;
+      max-width: min(280px, calc(100vw - 48px));
+      max-height: min(320px, 42dvh);
+      padding: 6px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      background: #fff;
+      border: 1px solid rgba(17, 24, 39, 0.08);
+      border-radius: 18px;
+      box-shadow: 0 4px 12px rgba(17, 24, 39, 0.07), 0 16px 36px rgba(17, 24, 39, 0.12);
+      z-index: 1;
     }
-    .admin-menu-panel .btn { display: flex; width: 100%; justify-content: flex-start; white-space: nowrap; }
-    .admin-menu-panel .btn:hover { background: var(--bg); }
-    .admin-menu-panel hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+    .dropdown-panel .dropdown-item {
+      display: flex;
+      width: 100%;
+      justify-content: flex-start;
+      padding: 10px 12px;
+      min-height: 40px;
+      border-radius: 12px;
+      background: transparent;
+      color: var(--text);
+      text-align: left;
+      overflow-wrap: anywhere;
+    }
+    .dropdown-panel .dropdown-item:hover { background: var(--bg); }
+    .dropdown-panel .dropdown-item[aria-pressed="true"] { background: #eaf3ff; color: #0958b8; }
+    .dropdown-panel .dropdown-item.danger-text { color: var(--danger); }
+    .dropdown-panel hr { border: 0; border-top: 1px solid var(--line); margin: 4px; }
+    .dropdown :focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+    .device-menu { flex: 1; max-width: 220px; }
+    .device-menu summary { justify-content: space-between; }
+    .device-menu summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .device-menu .dropdown-panel { left: 0; right: auto; }
+    .dropdown-empty { display: block; padding: 10px 12px; font-size: 13px; color: var(--sub); }
 
     .btn {
       border: none;
@@ -223,7 +245,8 @@
       gap: 6px;
     }
 
-    .range-control { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--sub); margin-left: auto; }
+    .range-control { margin-left: auto; }
+    .range-control .dropdown-panel { top: auto; bottom: calc(100% + 8px); }
 
     select, input {
       width: 100%;
@@ -238,14 +261,6 @@
 
     select:focus, input:focus {
       border-color: var(--primary);
-    }
-
-    .range-select {
-      width: auto;
-      padding: 7px 10px;
-      font-size: 12px;
-      font-weight: 600;
-      border-radius: 9px;
     }
 
     .modal-backdrop {
@@ -375,6 +390,9 @@
     #screenFrame { display: block; max-width: 100%; max-height: 54vh; margin: 8px auto; }
     #screenFrame[hidden] { display: none; }
     .btn[hidden] { display: none; }
+    .inventory-filter { display: inline-flex; align-items: center; gap: 7px; margin-top: 10px; font-size: 13px; cursor: pointer; }
+    .inventory-filter input { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
+    .inventory-filter input:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
     .inventory-list { max-height: 30vh; overflow: auto; margin: 8px 0 0; padding: 0; list-style: none; }
     .inventory-list li { padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; font-size: 13px; }
     .detail-text { color: var(--sub); font-size: 13px; margin: 6px 0 10px; }
@@ -388,20 +406,24 @@
     <header class="top-bar">
       <div class="device-switcher">
         <span id="onlineDot" class="dot offline"></span>
-        <select id="selDevice" class="device-select" aria-label="选择设备">
-          <option value="">暂无已接入设备</option>
-        </select>
+        <details id="deviceMenu" class="dropdown device-menu" name="dashboard-menu">
+          <summary class="btn btn-ghost" aria-labelledby="deviceMenuLabel"><span id="deviceMenuLabel">暂无已接入设备</span></summary>
+          <div id="deviceOptions" class="dropdown-panel" role="group" aria-label="选择设备">
+            <span class="dropdown-empty">暂无已接入设备</span>
+          </div>
+        </details>
       </div>
       <div class="top-actions">
         <button id="btnLocateNow" class="btn btn-primary" type="button">立即刷新</button>
-        <details id="adminMenu" class="admin-menu">
+        <details id="adminMenu" class="dropdown" name="dashboard-menu">
           <summary class="btn btn-secondary">管理</summary>
-          <div class="admin-menu-panel">
-            <button id="btnOpenAdmin" class="btn" type="button">设备设置</button>
-            <button id="btnOpenEnvironment" class="btn" type="button">本机设置与密钥</button>
+          <div class="dropdown-panel" role="group" aria-label="管理">
+            <button id="btnOpenAdmin" class="btn dropdown-item" type="button">设备设置</button>
+            <button id="btnOpenUpdate" class="btn dropdown-item" type="button">静默更新发布</button>
+            <button id="btnOpenEnvironment" class="btn dropdown-item" type="button">本机设置与密钥</button>
             <hr />
-            <button id="btnOpenPassword" class="btn" type="button">修改管理密码</button>
-            <button id="btnRelogin" class="btn btn-danger" type="button">退出登录</button>
+            <button id="btnOpenPassword" class="btn dropdown-item" type="button">修改管理密码</button>
+            <button id="btnRelogin" class="btn dropdown-item danger-text" type="button">退出登录</button>
           </div>
         </details>
       </div>
@@ -422,16 +444,16 @@
           <button id="btnFocusLatest" class="btn btn-ghost" type="button" title="查看最近上报的位置">定位</button>
           <button id="btnDeviceDetails" class="btn btn-ghost" type="button">设备详情</button>
           <button id="btnFence" class="btn btn-ghost" type="button">临时围栏</button>
-          <label class="range-control" for="selHours">
-            轨迹时段
-            <select id="selHours" class="range-select">
-              <option value="1">最近 1 小时</option>
-              <option value="6">最近 6 小时</option>
-              <option value="24" selected>最近 24 小时</option>
-              <option value="72">最近 3 天</option>
-              <option value="168">最近 7 天</option>
-            </select>
-          </label>
+          <details id="rangeMenu" class="dropdown range-control" name="dashboard-menu">
+            <summary class="btn btn-ghost" id="rangeMenuLabel">轨迹 · 最近 24 小时</summary>
+            <div id="rangeOptions" class="dropdown-panel" role="group" aria-label="轨迹时段">
+              <button class="btn dropdown-item" type="button" data-hours="1" aria-pressed="false">最近 1 小时</button>
+              <button class="btn dropdown-item" type="button" data-hours="6" aria-pressed="false">最近 6 小时</button>
+              <button class="btn dropdown-item" type="button" data-hours="24" aria-pressed="true">最近 24 小时</button>
+              <button class="btn dropdown-item" type="button" data-hours="72" aria-pressed="false">最近 3 天</button>
+              <button class="btn dropdown-item" type="button" data-hours="168" aria-pressed="false">最近 7 天</button>
+            </div>
+          </details>
         </div>
       </div>
     </main>
@@ -496,30 +518,6 @@
         <button id="btnSaveConfig" class="btn btn-primary" type="button" style="width:100%; margin-top:8px;">保存当前设备配置</button>
       </div>
 
-      <form id="updateForm" class="section-card" data-admin-panel="device">
-        <div class="section-title">静默更新发布 (Device Owner 自动覆盖安装)</div>
-        <div class="form-grid">
-          <div class="form-item">
-            <label class="form-label" for="inpVerCode">目标 versionCode</label>
-            <input id="inpVerCode" type="number" min="1" max="99999999" required />
-          </div>
-          <div class="form-item">
-            <label class="form-label" for="inpVerName">目标 versionName</label>
-            <input id="inpVerName" type="text" maxlength="32" required />
-          </div>
-        </div>
-        <div class="form-item">
-          <label class="form-label" for="inpApkUrl">APK 下载直链</label>
-          <input id="inpApkUrl" type="url" placeholder="https://…/Yuan-release.apk" required />
-        </div>
-        <p id="releaseStatus" class="detail-text" aria-live="polite"></p>
-        <div class="form-item">
-          <label class="form-label" for="inpUpdateNote">更新说明</label>
-          <input id="inpUpdateNote" type="text" placeholder="可选" />
-        </div>
-        <button id="btnPublishUpdate" class="btn btn-secondary" type="submit" style="width:100%;">发布静默更新配置</button>
-      </form>
-
       <div class="section-card" data-admin-panel="environment">
         <div class="section-title">全局设备密钥与超级管理员动态退出码</div>
         <div class="form-item">
@@ -557,6 +555,38 @@
     </div>
   </div>
 
+  <div id="updateModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="updateTitle">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div id="updateTitle" class="modal-title">静默更新发布</div>
+        <button id="btnCloseUpdate" class="btn btn-ghost" type="button">关闭</button>
+      </div>
+      <p id="updateDeviceName" class="detail-text"></p>
+      <form id="updateForm">
+        <div class="form-grid">
+          <div class="form-item">
+            <label class="form-label" for="inpVerCode">目标 versionCode</label>
+            <input id="inpVerCode" type="number" min="1" max="99999999" required />
+          </div>
+          <div class="form-item">
+            <label class="form-label" for="inpVerName">目标 versionName</label>
+            <input id="inpVerName" type="text" maxlength="32" required />
+          </div>
+        </div>
+        <div class="form-item">
+          <label class="form-label" for="inpApkUrl">APK 下载直链</label>
+          <input id="inpApkUrl" type="url" placeholder="https://…/Yuan-release.apk" required />
+        </div>
+        <p id="releaseStatus" class="detail-text" aria-live="polite"></p>
+        <div class="form-item">
+          <label class="form-label" for="inpUpdateNote">更新说明</label>
+          <input id="inpUpdateNote" type="text" placeholder="可选" />
+        </div>
+        <button id="btnPublishUpdate" class="btn btn-primary" type="submit" style="width:100%;">发布静默更新配置</button>
+      </form>
+    </div>
+  </div>
+
   <div id="passwordModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="passwordTitle">
     <div class="modal-box login-box">
       <div class="modal-header">
@@ -589,6 +619,7 @@
         <div class="section-title">应用清单与今日前台用时</div>
         <p id="inventoryStatus" class="detail-text"></p>
         <input id="appFilter" type="search" placeholder="搜索应用名称或包名" aria-label="搜索应用" />
+        <label class="inventory-filter"><input id="filterSystemApps" type="checkbox" />过滤系统应用</label>
         <ul id="appList" class="inventory-list"></ul>
       </div>
       <div class="section-card">
@@ -655,6 +686,7 @@
 
     const state = {
       token: localStorage.getItem(STORAGE_KEYS.token) || "",
+      historyHours: 24,
       selectedDeviceId: localStorage.getItem(STORAGE_KEYS.selectedDeviceId) || "",
       devices: [],
       global: null,
@@ -725,8 +757,9 @@
       state.devices = [];
       state.deviceStatus = state.latestLocation = state.latestGcj = null;
       state.locations = [];
-      ui("adminMenu").open = false;
+      closeDropdowns();
       ui("adminModal").classList.remove("show");
+      closeUpdateModal(false);
       closePasswordModal(false);
       closeFenceEditor();
       state.pendingLocate.clear();
@@ -818,12 +851,27 @@
     }
 
     function renderDeviceSelector(devices, currentDeviceId) {
-      const select = ui("selDevice");
-      const options = devices.map(device => new Option(
-        formatDeviceModelLabel(device), device.device_id, false, device.device_id === currentDeviceId
-      ));
-      select.replaceChildren(...(options.length ? options : [new Option("暂无已接入设备", "")]));
-      select.disabled = !options.length;
+      const current = devices.find(device => device.device_id === currentDeviceId);
+      ui("deviceMenuLabel").textContent = current ? formatDeviceModelLabel(current) : "暂无已接入设备";
+      const list = ui("deviceOptions");
+      const focusedId = list.contains(document.activeElement) ? document.activeElement.dataset.deviceId : null;
+      const options = devices.map(device => {
+        const option = document.createElement("button");
+        option.className = "btn dropdown-item";
+        option.type = "button";
+        option.textContent = formatDeviceModelLabel(device);
+        option.dataset.deviceId = device.device_id;
+        option.setAttribute("aria-pressed", String(device.device_id === currentDeviceId));
+        return option;
+      });
+      if (!options.length) {
+        const empty = document.createElement("span");
+        empty.className = "dropdown-empty";
+        empty.textContent = "暂无已接入设备";
+        options.push(empty);
+      }
+      list.replaceChildren(...options);
+      if (focusedId) options.find(option => option.dataset.deviceId === focusedId)?.focus();
     }
 
     let pendingAmap;
@@ -1043,11 +1091,10 @@
         return null;
       }
       const requestId = ++state.dashboardRequest;
-      const hours = Number(document.getElementById("selHours").value || 24);
       const data = await apiRequest("admin_dashboard", {
         body: {
           device_id: deviceId,
-          hours,
+          hours: state.historyHours,
           limit: 800
         }
       });
@@ -1129,16 +1176,18 @@
       try {
         const build = await releaseJson("build-version.json").catch(() => null);
         const repository = /^[\w.-]+\/[\w.-]+$/.test(build?.repository || "") ? build.repository : GITHUB_REPOSITORY;
-        const release = await releaseJson(`https://api.github.com/repos/${repository}/releases/latest`).catch(() => null);
-        const published = readPublishedApk(release, repository);
-        if (form.dataset.request !== formRequest || !ui("adminModal").classList.contains("show") ||
+        const buildCode = Number(build?.versionCode || 0);
+        const publishedUrl = `https://github.com/${repository}/releases/download/v${build?.versionName}/Yuan-release.apk`;
+        const published = buildCode > 0 && build.apkUrl === publishedUrl
+          ? { code: buildCode, name: build.versionName, url: publishedUrl }
+          : readPublishedApk(await releaseJson(`https://api.github.com/repos/${repository}/releases/latest`).catch(() => null), repository);
+        if (form.dataset.request !== formRequest || !ui("updateModal").classList.contains("show") ||
             state.selectedDeviceId !== deviceId) return;
 
         if (fields.some((id, index) => ui(id).value !== initial[index])) {
           ui("releaseStatus").textContent = "保留了你手动填写的更新信息。";
           return;
         }
-        const buildCode = Number(build?.versionCode || 0);
         const configuredCode = Number(configured.latest_version_code || 0);
         if (published && published.code >= Math.max(buildCode, configuredCode)) {
           ui("inpVerCode").value = published.code;
@@ -1180,7 +1229,6 @@
       }
       if (panel === "device") {
         fillDeviceSettings(c);
-        ui("updateForm").dataset.request = String(request);
       } else {
         const secret = data.global?.device_secret || "";
         const env = getEnvConfig();
@@ -1193,7 +1241,6 @@
       ui("adminModal").classList.add("show");
       ui("adminModal").querySelector(".modal-box").scrollTop = 0;
       ui("btnCloseAdmin").focus();
-      if (panel === "device") fillLatestUpdate(c.device_id, c);
     }
 
     function fillDeviceSettings(c) {
@@ -1205,25 +1252,45 @@
       document.getElementById("chkShowIcon").checked = c.show_icon !== false;
       document.getElementById("chkAllowUninstall").checked = Boolean(c.allow_uninstall);
       document.getElementById("inpLockScreenInfo").value = c.lock_screen_info || "当前设备受监管";
+    }
 
+    async function openUpdateModal() {
+      ui("adminMenu").open = false;
+      const deviceId = selectedDevice();
+      if (!deviceId) return;
+      const request = ++adminModalRequest;
+      const data = await refreshDashboard();
+      const c = data?.config;
+      if (request !== adminModalRequest || !c || c.device_id !== deviceId) return;
+      ui("updateDeviceName").textContent = formatDeviceModelLabel(c);
       document.getElementById("inpVerCode").value = c.latest_version_code ?? 1;
       document.getElementById("inpVerName").value = c.latest_version_name || "";
       document.getElementById("inpApkUrl").value = c.apk_download_url || "";
       document.getElementById("inpUpdateNote").value = c.update_note || "";
       ui("releaseStatus").textContent = "正在查询 GitHub 发布版本…";
+      ui("updateForm").dataset.request = String(request);
+      ui("updateModal").classList.add("show");
+      ui("btnCloseUpdate").focus();
+      fillLatestUpdate(deviceId, c);
     }
 
-    document.getElementById("selDevice").addEventListener("change", async (e) => {
+    document.getElementById("deviceOptions").addEventListener("click", async (event) => {
+      const option = event.target.closest("button[data-device-id]");
+      if (!option) return;
+      const deviceId = option.dataset.deviceId;
+      closeDropdown(ui("deviceMenu"), true);
+      if (deviceId === state.selectedDeviceId) return;
       closeDeviceDetails();
       closeFenceEditor();
-      state.selectedDeviceId = e.target.value;
+      state.selectedDeviceId = deviceId;
+      renderDeviceSelector(state.devices, deviceId);
       localStorage.setItem(STORAGE_KEYS.selectedDeviceId, state.selectedDeviceId);
       state.deviceStatus = null;
       state.latestLocation = null;
       state.latestGcj = null;
       renderLocateButton();
       renderMainFence();
-      await refreshDashboard({ focusLatest: true });
+      await refreshDashboard({ focusLatest: true }).catch(reportActionError);
     });
 
     document.getElementById("btnLogin").addEventListener("click", async () => {
@@ -1283,8 +1350,18 @@
       state.map.setZoomAndCenter(16, [state.latestGcj.lng, state.latestGcj.lat]);
     });
 
-    document.getElementById("selHours").addEventListener("change", async () => {
-      await refreshDashboard({ focusLatest: false });
+    document.getElementById("rangeOptions").addEventListener("click", (event) => {
+      const option = event.target.closest("button[data-hours]");
+      if (!option) return;
+      closeDropdown(ui("rangeMenu"), true);
+      const hours = Number(option.dataset.hours);
+      if (hours === state.historyHours) return;
+      state.historyHours = hours;
+      ui("rangeMenuLabel").textContent = `轨迹 · ${option.textContent}`;
+      for (const item of ui("rangeOptions").querySelectorAll("button")) {
+        item.setAttribute("aria-pressed", String(item === option));
+      }
+      refreshDashboard().catch(reportActionError);
     });
 
     document.getElementById("btnRelogin").addEventListener("click", () => endSession("已退出登录"));
@@ -1303,6 +1380,10 @@
         if (err.message !== "UNAUTHORIZED") showToast(err.message);
       }
     });
+    document.getElementById("btnOpenUpdate").addEventListener("click", () => {
+      openUpdateModal().catch(reportActionError);
+    });
+    document.getElementById("btnCloseUpdate").addEventListener("click", () => closeUpdateModal());
 
     document.getElementById("btnCloseAdmin").addEventListener("click", () => {
       closeAdminModal();
@@ -1310,9 +1391,19 @@
 
     function closeAdminModal() {
       ++adminModalRequest;
-      ui("updateForm").dataset.request = "";
       ui("adminModal").classList.remove("show");
       ui("adminMenu").querySelector("summary").focus();
+    }
+
+    function closeUpdateModal(restoreFocus = true) {
+      ++adminModalRequest;
+      ui("updateForm").dataset.request = "";
+      ui("updateModal").classList.remove("show");
+      if (restoreFocus) ui("adminMenu").querySelector("summary").focus();
+    }
+
+    function reportActionError(err) {
+      if (err.message !== "UNAUTHORIZED") showToast(err.message);
     }
 
     document.getElementById("btnSaveEnv").addEventListener("click", async () => {
@@ -1410,17 +1501,42 @@
       ui("inpOldPwd").focus();
     });
     document.getElementById("btnClosePassword").addEventListener("click", () => closePasswordModal());
+    function closeDropdown(dropdown, restoreFocus = false) {
+      dropdown.open = false;
+      if (restoreFocus) dropdown.querySelector("summary").focus();
+    }
+
+    function closeDropdowns(except) {
+      for (const dropdown of document.querySelectorAll("details.dropdown[open]")) {
+        if (dropdown !== except) closeDropdown(dropdown);
+      }
+    }
+
     document.addEventListener("click", (event) => {
-      if (!ui("adminMenu").contains(event.target)) ui("adminMenu").open = false;
+      closeDropdowns(event.target.closest("details.dropdown"));
     });
     document.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape") return;
-      if (ui("passwordModal").classList.contains("show")) closePasswordModal();
-      else if (ui("adminModal").classList.contains("show")) closeAdminModal();
-      else if (ui("adminMenu").open) {
-        ui("adminMenu").open = false;
-        ui("adminMenu").querySelector("summary").focus();
+      if (event.key === "Escape") {
+        if (ui("passwordModal").classList.contains("show")) closePasswordModal();
+        else if (ui("updateModal").classList.contains("show")) closeUpdateModal();
+        else if (ui("adminModal").classList.contains("show")) closeAdminModal();
+        else {
+          const open = document.querySelector("details.dropdown[open]");
+          if (open) closeDropdown(open, true);
+        }
+        return;
       }
+      const dropdown = event.target.closest("details.dropdown");
+      if (!dropdown || !["ArrowDown", "ArrowUp"].includes(event.key)) return;
+      const items = [...dropdown.querySelectorAll(".dropdown-item")];
+      if (!items.length) return;
+      event.preventDefault();
+      const index = items.indexOf(event.target);
+      dropdown.open = true;
+      closeDropdowns(dropdown);
+      const next = event.key === "ArrowDown" ? (index + 1) % items.length
+        : index <= 0 ? items.length - 1 : index - 1;
+      items[next].focus();
     });
     document.getElementById("passwordForm").addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -1542,8 +1658,10 @@
     function renderInventory() {
       const inventory = details?.inventory;
       const filter = ui("appFilter").value.trim().toLowerCase();
+      const hideSystem = ui("filterSystemApps").checked;
       const rows = document.createDocumentFragment();
       for (const app of inventory?.apps || []) {
+        if (hideSystem && app.system) continue;
         if (!`${app.label} ${app.package_name}`.toLowerCase().includes(filter)) continue;
         const row = document.createElement("li");
         const label = document.createElement("strong");
@@ -1554,6 +1672,11 @@
         rows.appendChild(row);
       }
       ui("appList").replaceChildren(rows);
+      if (inventory && !ui("appList").childElementCount) {
+        const empty = document.createElement("li");
+        empty.textContent = "没有符合条件的应用";
+        ui("appList").append(empty);
+      }
     }
 
     async function refreshInventory(view) {
@@ -1718,6 +1841,7 @@
     });
     ui("btnCloseDetails").addEventListener("click", closeDeviceDetails);
     ui("appFilter").addEventListener("input", renderInventory);
+    ui("filterSystemApps").addEventListener("change", renderInventory);
     ui("btnStartScreen").addEventListener("click", async () => {
       if (!details || details.screenId) return;
       const view = details;

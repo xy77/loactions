@@ -5,15 +5,17 @@
 - 后台位置卡片显示高德解析的地址。地图「定位」查看最近上报点，「轨迹时段」筛选历史路线。
 - 设备列表优先显示备注，隐藏历史占位设备 `default_device`。右上角「管理」集中提供设备设置、本机设置与密钥、修改密码和退出登录。
 - 点按设备上的屏幕共享通知即可打开 Android 授权弹窗。授权后立即尝试上传首张截图，后续约每 20 秒上传一张。后台显示截图时间。
-- Pages 发布时写入当前代码的构建版本。静默更新表单会读取版本和对应的 GitHub Release APK 直链，管理员确认后再下发到所选设备。
+- Pages 在签名 APK 构建成功后发布。设备设置与静默更新各有独立入口，应用清单可勾选过滤系统应用。
+- Pages 记录实际构建产物的版本。公开 Release 就绪后静默更新表单自动填入匹配的 APK 直链，管理员确认后下发到所选设备。
 
 ### 构建与发布
 
 1. 本地核对 `app/build.gradle.kts` 的 `versionCode` 和 `versionName`、`app/src/main/AndroidManifest.xml`、签名和 `app/build/outputs/apk/release/output-metadata.json`。仓库使用 Gradle Wrapper 和 JDK 17。
 2. 推送 `main` 或手动运行「Build Yuan APK」会产出 `Yuan-release-apk` Artifact，包含签名 APK 和 `SHA256SUMS.txt`。工作流沿用 `KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS` 和 `KEY_PASSWORD`，正式升级沿用设备上已安装版本的签名。
 3. 推送与版本名称一致的标签（本次为 `v1.1.1`），或在手动运行时勾选 `publish_release`，会把签名 APK、校验文件和发布说明上传到 GitHub Release。公开 Release 提供供设备下载的 APK 直链。
-4. 先部署 `App-MDM-api`，使云端支持新的截图刷新间隔，再推送 App 和 Pages 更新。
-5. 部署云函数时包含本机的 `amap.local.json`。后台登录后会读取其中配对的高德 Web JS Key 和 JS 安全密钥。也可在「管理 → 本机设置与密钥」中覆盖本浏览器使用的配置。
+4. 默认分支的构建完成后调用 `deploy-pages.yml`。有 Release 任务时先完成 Release，再读取同版本的 APK 直链并生成 Pages 的 `build-version.json`。
+5. 先部署 `App-MDM-api`，使云端支持新的截图刷新间隔，再推送 App 和 Pages 更新。
+6. 部署云函数时包含本机的 `amap.local.json`。后台登录后会读取其中配对的高德 Web JS Key 和 JS 安全密钥。也可在「管理 → 本机设置与密钥」中覆盖本浏览器使用的配置。
 
 ## 1.1.0 · versionCode 2 · 2026-12-04
 
