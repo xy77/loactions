@@ -16,8 +16,9 @@ class GuardReceiver : BroadcastReceiver() {
             Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 config.applyDeviceOwnerPolicies()
                 config.applyLauncherIconVisibility(config.showIcon)
-                TrackerService.start(context)
+                runCatching { TrackerService.start(context, refreshInventory = true) }
             }
+            "${context.packageName}.ACTION_WATCHDOG" -> runCatching { TrackerService.start(context, wake = true) }
             "${context.packageName}.ACTION_INSTALL_RESULT" -> {
                 val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
                 if (status == PackageInstaller.STATUS_SUCCESS) {

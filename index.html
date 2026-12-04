@@ -205,6 +205,7 @@
 
     .control-strip {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
@@ -356,6 +357,14 @@
     .toast.show {
       display: block;
     }
+    #fenceMap { height: min(42vh, 370px); border-radius: 10px; margin-bottom: 10px; }
+    #screenFrame { display: block; max-width: 100%; max-height: 54vh; margin: 8px auto; }
+    #screenFrame[hidden] { display: none; }
+    .btn[hidden] { display: none; }
+    .inventory-list { max-height: 30vh; overflow: auto; margin: 8px 0 0; padding: 0; list-style: none; }
+    .inventory-list li { padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; font-size: 13px; }
+    .detail-text { color: var(--sub); font-size: 13px; margin: 6px 0 10px; }
+    #fenceAlert { z-index: 70; }
   </style>
 </head>
 <body>
@@ -396,6 +405,8 @@
             <option value="168">最近 7 天</option>
           </select>
           <button id="btnFocusLatest" class="btn btn-ghost" type="button">聚焦最新点</button>
+          <button id="btnDeviceDetails" class="btn btn-ghost" type="button">设备详情</button>
+          <button id="btnFence" class="btn btn-ghost" type="button">临时围栏</button>
           <button id="btnRelogin" class="btn btn-ghost" type="button">退出登录</button>
         </div>
       </div>
@@ -451,8 +462,8 @@
           <input id="chkShowIcon" class="switch-input" type="checkbox" />
         </div>
         <div class="form-item" style="margin-top:8px;">
-          <label class="form-label" for="inpLockScreenInfo">锁屏底部显示文案（留空显示系统默认“贵单位”）</label>
-          <input id="inpLockScreenInfo" type="text" maxlength="120" placeholder="例如：个人备用设备 · 遗失请联系 13800138000" />
+          <label class="form-label" for="inpLockScreenInfo">锁屏设备所有者文案（留空恢复“当前设备受监管”）</label>
+          <input id="inpLockScreenInfo" type="text" maxlength="120" placeholder="当前设备受监管" />
         </div>
         <div class="switch-row">
           <span class="form-label" style="margin:0;">允许卸载应用 (Device Owner 防卸载控制)</span>
@@ -535,6 +546,64 @@
     </div>
   </div>
 
+  <div id="detailsModal" class="modal-backdrop" role="dialog" aria-labelledby="detailsTitle" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div id="detailsTitle" class="modal-title">设备详情</div>
+        <button id="btnCloseDetails" class="btn btn-ghost" type="button">关闭</button>
+      </div>
+      <p id="detailsBattery" class="detail-text"></p>
+      <div class="section-card">
+        <div class="section-title">应用清单与今日前台用时</div>
+        <p id="inventoryStatus" class="detail-text"></p>
+        <input id="appFilter" type="search" placeholder="搜索应用名称或包名" aria-label="搜索应用" />
+        <ul id="appList" class="inventory-list"></ul>
+      </div>
+      <div class="section-card">
+        <div class="section-title">屏幕共享</div>
+        <p id="screenStatus" class="detail-text">设备端确认后显示画面。</p>
+        <img id="screenFrame" alt="设备共享的屏幕画面" hidden />
+        <button id="btnStartScreen" class="btn btn-primary" type="button">请求共享</button>
+        <button id="btnStopScreen" class="btn btn-danger" type="button" hidden>结束共享</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="fenceModal" class="modal-backdrop" role="dialog" aria-labelledby="fenceTitle" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div id="fenceTitle" class="modal-title">临时围栏</div>
+        <button id="btnCloseFence" class="btn btn-ghost" type="button">关闭</button>
+      </div>
+      <div id="fenceMap"></div>
+      <p id="fenceStatus" class="detail-text"></p>
+      <form id="fenceForm">
+        <div class="form-grid">
+          <div class="form-item">
+            <label class="form-label" for="fenceRadius">半径（米）</label>
+            <input id="fenceRadius" type="number" min="50" max="50000" value="300" required />
+          </div>
+          <div class="form-item">
+            <label class="form-label" for="fenceMinutes">有效期（分钟）</label>
+            <input id="fenceMinutes" type="number" min="1" max="10080" value="60" required />
+          </div>
+        </div>
+        <button id="btnSaveFence" class="btn btn-primary" type="submit">保存围栏</button>
+        <button id="btnClearFence" class="btn btn-danger" type="button">清除围栏</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="fenceAlert" class="modal-backdrop" role="alertdialog" aria-labelledby="fenceAlertTitle" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div id="fenceAlertTitle" class="modal-title">设备已进入临时围栏</div>
+      </div>
+      <p id="fenceAlertText" class="detail-text"></p>
+      <button id="btnAckFence" class="btn btn-primary" type="button">知道了</button>
+    </div>
+  </div>
+
   <script>
     const DEFAULTS = {
       apiUrl: "https://env-00jxh249dhem.dev-hz.cloudbasefunction.cn/App-MDM-api",
@@ -563,7 +632,11 @@
       marker: null,
       polyline: null,
       geocoder: null,
-      amapLoadedKey: ""
+      amapLoadedKey: "",
+      dashboardRequest: 0,
+      deviceStatus: null,
+      fenceCircle: null,
+      pendingLocate: new Map()
     };
 
     function showToast(msg) {
@@ -610,6 +683,11 @@
       setToken("");
       state.config = null;
       document.getElementById("adminModal").classList.remove("show");
+      closeDeviceDetails();
+      closeFenceEditor();
+      state.pendingLocate.clear();
+      fenceAlerts.length = 0;
+      document.getElementById("fenceAlert").classList.remove("show");
       document.getElementById("onlineDot").classList.add("offline");
       openLoginModal();
       showToast("登录已失效，请重新登录");
@@ -713,6 +791,7 @@ function renderDeviceSelector(devices, currentDeviceId) {
   });
 }
 
+    let pendingAmap;
     function loadAmapIfNeeded() {
       const env = getEnvConfig();
       if (!env.amapKey) {
@@ -721,16 +800,19 @@ function renderDeviceSelector(devices, currentDeviceId) {
       if (window.AMap && state.amapLoadedKey === `${env.amapKey}|${env.amapSec}`) {
         return Promise.resolve(window.AMap);
       }
+      if (pendingAmap) return pendingAmap;
       if (env.amapSec) {
         window._AMapSecurityConfig = { securityJsCode: env.amapSec };
       }
-      return new Promise((resolve, reject) => {
+      pendingAmap = new Promise((resolve, reject) => {
         const script = document.createElement("script");
         script.src = `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(env.amapKey)}&plugin=AMap.Geocoder`;
         script.async = true;
         script.onload = () => {
           if (window.AMap) {
             state.amapLoadedKey = `${env.amapKey}|${env.amapSec}`;
+            state.map?.destroy();
+            state.marker = state.polyline = state.fenceCircle = null;
             state.map = new window.AMap.Map("map", {
               zoom: 15,
               viewMode: "2D"
@@ -743,7 +825,8 @@ function renderDeviceSelector(devices, currentDeviceId) {
         };
         script.onerror = () => reject(new Error("高德地图脚本加载失败"));
         document.head.appendChild(script);
-      });
+      }).finally(() => { pendingAmap = null; });
+      return pendingAmap;
     }
 
     function convertWgsToGcjBatch(points) {
@@ -803,10 +886,9 @@ function renderDeviceSelector(devices, currentDeviceId) {
       return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
     }
 
-    async function renderMapAndCards(latest, locations) {
+    async function renderMapAndCards(latest, locations, requestId) {
       const dot = document.getElementById("onlineDot");
       const pillTime = document.getElementById("pillTime");
-      const pillBattery = document.getElementById("pillBattery");
       const pillAccuracy = document.getElementById("pillAccuracy");
       const pillVersion = document.getElementById("pillVersion");
       const tvAddress = document.getElementById("tvAddress");
@@ -822,8 +904,8 @@ function renderDeviceSelector(devices, currentDeviceId) {
       }
 
       if (!latest) {
+        state.latestGcj = null;
         pillTime.textContent = state.config ? "在线待上报" : "暂无设备";
-        pillBattery.textContent = "电量: --";
         pillAccuracy.textContent = "精度: --";
         pillVersion.textContent = "版本: --";
         tvAddress.textContent = state.config
@@ -838,17 +920,19 @@ function renderDeviceSelector(devices, currentDeviceId) {
           state.map.remove(state.polyline);
           state.polyline = null;
         }
+        renderBattery();
         return;
       }
 
       pillTime.textContent = `${formatTime(latest.timestamp)} (${latest.trigger_type === "manual" ? "手动" : "定时"})`;
-      pillBattery.textContent = `电量: ${latest.battery ?? "--"}%${latest.is_charging ? " ⚡" : ""}`;
+      renderBattery();
       pillAccuracy.textContent = `精度: ±${Math.round(Number(latest.accuracy || 0))}m`;
       pillVersion.textContent = `版本: v${latest.app_version_code ?? "--"}`;
 
       try {
         await loadAmapIfNeeded();
       } catch (err) {
+        if (requestId !== state.dashboardRequest) return;
         tvAddress.textContent = `地图未就绪: ${err.message}`;
         tvCoord.textContent = `WGS-84: ${Number(latest.lat).toFixed(6)}, ${Number(latest.lng).toFixed(6)}`;
         return;
@@ -856,6 +940,7 @@ function renderDeviceSelector(devices, currentDeviceId) {
 
       const orderedAsc = [...(locations || [])].sort((a, b) => Number(a.timestamp) - Number(b.timestamp));
       const convertedAll = await convertWgsToGcjBatch(orderedAsc.length > 0 ? orderedAsc : [latest]);
+      if (requestId !== state.dashboardRequest) return;
       const latestConverted = convertedAll[convertedAll.length - 1] || {
         lng: Number(latest.lng),
         lat: Number(latest.lat),
@@ -866,6 +951,7 @@ function renderDeviceSelector(devices, currentDeviceId) {
       tvCoord.textContent = `WGS-84: ${Number(latest.lat).toFixed(6)}, ${Number(latest.lng).toFixed(6)} · GCJ-02: ${latestConverted.lat.toFixed(6)}, ${latestConverted.lng.toFixed(6)}`;
 
       const addr = await reverseGeocode(latestConverted.lng, latestConverted.lat);
+      if (requestId !== state.dashboardRequest) return;
       tvAddress.textContent = addr || `坐标 (${latestConverted.lat.toFixed(6)}, ${latestConverted.lng.toFixed(6)})`;
 
       const centerPos = [latestConverted.lng, latestConverted.lat];
@@ -901,15 +987,18 @@ function renderDeviceSelector(devices, currentDeviceId) {
         openLoginModal();
         return null;
       }
+      const requestId = ++state.dashboardRequest;
+      const deviceId = state.selectedDeviceId;
       const hours = Number(document.getElementById("selHours").value || 24);
       const data = await apiRequest("admin_dashboard", {
         body: {
-          device_id: state.selectedDeviceId,
+          device_id: deviceId,
           hours,
           limit: 800
         }
       });
 
+      if (requestId !== state.dashboardRequest || !state.token) return null;
       state.devices = data.devices || [];
       state.selectedDeviceId = data.current_device_id || "";
       if (state.selectedDeviceId) {
@@ -917,11 +1006,16 @@ function renderDeviceSelector(devices, currentDeviceId) {
       }
       state.global = data.global || {};
       state.config = data.config;
+      state.deviceStatus = data.device_status;
       state.latestLocation = data.latest_location;
       state.locations = data.locations || [];
 
       renderDeviceSelector(state.devices, state.selectedDeviceId);
-      await renderMapAndCards(state.latestLocation, state.locations);
+      renderLocateButton();
+      renderMainFence();
+      await renderMapAndCards(state.latestLocation, state.locations, requestId);
+      if (requestId !== state.dashboardRequest) return null;
+      renderMainFence();
       if (focusLatest && state.latestGcj && state.map) {
         state.map.setZoomAndCenter(16, [state.latestGcj.lng, state.latestGcj.lat]);
       }
@@ -967,7 +1061,7 @@ function renderDeviceSelector(devices, currentDeviceId) {
       document.getElementById("inpRetentionDays").value = c.history_retention_days ?? 30;
       document.getElementById("chkShowIcon").checked = c.show_icon !== false;
       document.getElementById("chkAllowUninstall").checked = Boolean(c.allow_uninstall);
-      document.getElementById("inpLockScreenInfo").value = c.lock_screen_info || "";
+      document.getElementById("inpLockScreenInfo").value = c.lock_screen_info || "当前设备受监管";
 
       document.getElementById("inpVerCode").value = c.latest_version_code ?? 1;
       document.getElementById("inpVerName").value = c.latest_version_name || "";
@@ -987,8 +1081,15 @@ function renderDeviceSelector(devices, currentDeviceId) {
     }
 
     document.getElementById("selDevice").addEventListener("change", async (e) => {
+      closeDeviceDetails();
+      closeFenceEditor();
       state.selectedDeviceId = e.target.value;
       localStorage.setItem(STORAGE_KEYS.selectedDeviceId, state.selectedDeviceId);
+      state.deviceStatus = null;
+      state.latestLocation = null;
+      state.latestGcj = null;
+      renderLocateButton();
+      renderMainFence();
       await refreshDashboard({ focusLatest: true });
     });
 
@@ -1018,47 +1119,25 @@ function renderDeviceSelector(devices, currentDeviceId) {
     });
 
     document.getElementById("btnLocateNow").addEventListener("click", async () => {
-      const btn = document.getElementById("btnLocateNow");
-      if (!state.token) {
-        openLoginModal();
-        return;
-      }
-      if (!state.selectedDeviceId) {
-        showToast("暂无可选设备");
-        return;
-      }
-      btn.disabled = true;
-      btn.textContent = "定位中...";
-
-      const prevTs = Number(state.latestLocation?.timestamp || 0);
+      const deviceId = selectedDevice();
+      if (!deviceId) return;
+      state.pendingLocate.set(deviceId, {});
+      renderLocateButton();
       try {
-        await apiRequest("admin_trigger_locate", {
-          body: { device_id: state.selectedDeviceId }
+        const result = await apiRequest("admin_trigger_locate", { body: { device_id: deviceId } });
+        state.pendingLocate.set(deviceId, {
+          seq: Number(result.force_locate_seq),
+          deadline: Date.now() + Math.min(120, Math.max(60, Number(result.poll_interval_sec || 30) + 30)) * 1000
         });
-        showToast("已下发立即定位指令，等待设备上报...");
-        const deadline = Date.now() + 30_000;
-        let updated = false;
-        while (Date.now() < deadline) {
-          await new Promise((r) => setTimeout(r, 3000));
-          const dash = await refreshDashboard({ focusLatest: false });
-          const curTs = Number(dash?.latest_location?.timestamp || 0);
-          if (curTs > prevTs) {
-            updated = true;
-            await refreshDashboard({ focusLatest: true });
-            showToast("已获取最新位置");
-            break;
-          }
-        }
-        if (!updated) {
-          showToast("30秒内未收到新坐标，设备可能正在定位或离线");
-        }
+        showToast("定位指令已下发");
+        monitorDevices();
       } catch (err) {
+        state.pendingLocate.delete(deviceId);
         if (err.message !== "UNAUTHORIZED") {
           showToast(err.message || "触发失败");
         }
       } finally {
-        btn.disabled = false;
-        btn.textContent = "立即刷新";
+        renderLocateButton();
       }
     });
 
@@ -1071,9 +1150,8 @@ function renderDeviceSelector(devices, currentDeviceId) {
     });
 
     document.getElementById("btnRelogin").addEventListener("click", () => {
-      setToken("");
-      document.getElementById("onlineDot").classList.add("offline");
-      openLoginModal();
+      closeDeviceDetails();
+      handleUnauthorized();
     });
 
     document.getElementById("btnOpenAdmin").addEventListener("click", async () => {
@@ -1117,7 +1195,7 @@ function renderDeviceSelector(devices, currentDeviceId) {
             history_retention_days: Number(document.getElementById("inpRetentionDays").value),
             show_icon: Boolean(document.getElementById("chkShowIcon").checked),
             allow_uninstall: Boolean(document.getElementById("chkAllowUninstall").checked),
-            lock_screen_info: document.getElementById("inpLockScreenInfo").value.trim()
+            lock_screen_info: document.getElementById("inpLockScreenInfo").value
           }
         });
         showToast("设备配置已保存，下个心跳周期生效");
@@ -1172,6 +1250,334 @@ function renderDeviceSelector(devices, currentDeviceId) {
         if (err.message !== "UNAUTHORIZED") showToast(err.message);
       }
     });
+
+    const ui = (id) => document.getElementById(id);
+    const fenceAlerts = [];
+    let monitorBusy = false;
+    let details = null;
+    let fenceEditor = null;
+
+    function selectedDevice() {
+      if (!state.token) openLoginModal();
+      else if (!state.selectedDeviceId) showToast("暂无可选设备");
+      return state.token ? state.selectedDeviceId : "";
+    }
+
+    function renderLocateButton() {
+      const pending = state.pendingLocate.get(state.selectedDeviceId);
+      ui("btnLocateNow").disabled = Boolean(pending && (!pending.seq || pending.deadline > Date.now()));
+      ui("btnLocateNow").textContent = !pending ? "立即刷新"
+        : ui("btnLocateNow").disabled ? "等待定位…" : "重新下发";
+    }
+
+    function renderBattery() {
+      const status = state.deviceStatus;
+      const latest = state.latestLocation;
+      const battery = status?.battery ?? latest?.battery;
+      const charging = status?.battery != null ? status.is_charging : latest?.is_charging;
+      const batteryText = battery == null ? "电量 · 暂无数据" : `电量 · ${battery}%${charging ? " · 充电中" : ""}`;
+      ui("pillBattery").textContent = batteryText;
+      ui("detailsBattery").textContent = battery == null ? batteryText
+        : `${batteryText} · 更新于 ${formatTime(status?.battery_at || latest?.timestamp)}`;
+    }
+
+    function showNextFenceAlert() {
+      if (ui("fenceAlert").classList.contains("show") || !fenceAlerts.length) return;
+      ui("fenceAlertText").textContent = fenceAlerts.shift();
+      ui("fenceAlert").classList.add("show");
+      ui("btnAckFence").focus();
+    }
+
+    function collectFenceAlerts(device) {
+      const fence = device.fence;
+      if (!fence?.events?.length) return;
+      const key = `yuan_mdm_fence_seen_${device.device_id}`;
+      const [seenFence, lastAt] = (localStorage.getItem(key) || "").split(":");
+      const unread = fence.events.filter(event => seenFence !== fence.id || event.at > Number(lastAt));
+      if (!unread.length) return;
+      localStorage.setItem(key, `${fence.id}:${unread.at(-1).at}`);
+      for (const event of unread) {
+        fenceAlerts.push(`${formatDeviceModelLabel(device)} · ${formatTime(event.at)} · 距中心 ${event.distance_m} 米`);
+      }
+      showNextFenceAlert();
+    }
+
+    async function monitorDevices() {
+      if (!state.token || monitorBusy) return;
+      const token = state.token;
+      monitorBusy = true;
+      try {
+        const data = await apiRequest("admin_monitor");
+        if (state.token !== token) return;
+        for (const device of data.devices) {
+          collectFenceAlerts(device);
+          const pending = state.pendingLocate.get(device.device_id);
+          const selected = device.device_id === state.selectedDeviceId;
+          if (selected) {
+            state.deviceStatus = device;
+            const online = data.server_time - device.last_seen_at <= Math.max(120, device.poll_interval_sec * 3) * 1000;
+            ui("onlineDot").classList.toggle("offline", !online);
+            renderBattery();
+            renderMainFence();
+          }
+          if (!pending?.seq) continue;
+          if (Number(device.locate_completed_seq) >= pending.seq) {
+            state.pendingLocate.delete(device.device_id);
+            if (selected) {
+              refreshDashboard({ focusLatest: true }).catch(err => showToast(err.message));
+              showToast("已收到设备定位上报");
+            }
+          } else if (!pending.waiting && pending.deadline <= Date.now()) {
+            pending.waiting = true;
+            if (selected) showToast("指令仍待设备上报，页面会继续检查");
+          }
+        }
+      } catch (err) {
+        if (err.message !== "UNAUTHORIZED") console.warn("设备状态更新失败", err.message);
+      } finally {
+        monitorBusy = false;
+        renderLocateButton();
+      }
+    }
+
+    function durationText(ms) {
+      const seconds = Math.floor(ms / 1000);
+      const hours = Math.floor(seconds / 3600);
+      const minutes = Math.floor(seconds % 3600 / 60);
+      if (hours) return `${hours} 小时 ${minutes} 分钟`;
+      if (minutes) return `${minutes} 分钟`;
+      return `${seconds} 秒`;
+    }
+
+    function renderInventory() {
+      const inventory = details?.inventory;
+      const filter = ui("appFilter").value.trim().toLowerCase();
+      const rows = document.createDocumentFragment();
+      for (const app of inventory?.apps || []) {
+        if (!`${app.label} ${app.package_name}`.toLowerCase().includes(filter)) continue;
+        const row = document.createElement("li");
+        const label = document.createElement("strong");
+        label.textContent = `${app.label}${inventory.usage_allowed ? ` · ${durationText(app.foreground_ms)}` : ""}`;
+        const description = document.createElement("div");
+        description.textContent = [app.package_name, app.version_name, app.system ? "系统应用" : ""].filter(Boolean).join(" · ");
+        row.append(label, description);
+        rows.appendChild(row);
+      }
+      ui("appList").replaceChildren(rows);
+    }
+
+    async function refreshInventory(view) {
+      try {
+        const inventory = await apiRequest("admin_inventory", { body: { device_id: view.deviceId } });
+        if (details !== view) return;
+        view.inventory = inventory;
+        ui("inventoryStatus").textContent = !inventory ? "等待设备上报应用清单，请确认设备已升级并启用 Device Owner。"
+          : `${inventory.apps.length} 个应用 · ${formatTime(inventory.reported_at)}${inventory.usage_allowed
+            ? "" : " · 请在设备端开启使用情况访问权限"}`;
+        renderInventory();
+      } catch (err) {
+        if (details === view) ui("inventoryStatus").textContent = err.message;
+      } finally {
+        if (details === view) view.inventoryTimer = setTimeout(() => refreshInventory(view), 20_000);
+      }
+    }
+
+    function clearFrame() {
+      ui("screenFrame").hidden = true;
+      ui("screenFrame").removeAttribute("src");
+    }
+
+    function resetScreenControls(message) {
+      clearFrame();
+      ui("btnStartScreen").disabled = false;
+      ui("btnStopScreen").hidden = true;
+      ui("screenStatus").textContent = message;
+    }
+
+    function stopScreen(view, message = "共享已结束。") {
+      if (!view) return;
+      clearTimeout(view.screenTimer);
+      const id = view.screenId;
+      view.screenId = "";
+      if (details === view) resetScreenControls(message);
+      if (id && state.token) {
+        apiRequest("admin_screen", { body: { op: "stop", device_id: view.deviceId, id } }).catch(() => {});
+      }
+    }
+
+    function closeDeviceDetails() {
+      const view = details;
+      details = null;
+      if (view) clearTimeout(view.inventoryTimer);
+      stopScreen(view);
+      clearFrame();
+      ui("detailsModal").classList.remove("show");
+    }
+
+    async function pollScreen(view, id) {
+      try {
+        const result = await apiRequest("admin_screen", { body: { op: "poll", device_id: view.deviceId, id } });
+        if (details !== view || view.screenId !== id) return;
+        if (result.state === "ended") {
+          stopScreen(view);
+          return;
+        }
+        if (result.jpeg) {
+          ui("screenFrame").src = `data:image/jpeg;base64,${result.jpeg}`;
+          ui("screenFrame").hidden = false;
+        } else clearFrame();
+        ui("screenStatus").textContent = result.state === "waiting"
+          ? "等待设备端确认。请在设备上打开 Yuan，点击「响应后台屏幕共享请求」。"
+          : result.jpeg ? "正在共享屏幕" : "正在等待最新画面…";
+      } catch (err) {
+        if (details === view && view.screenId === id) {
+          clearFrame();
+          ui("screenStatus").textContent = err.message;
+        }
+      } finally {
+        if (details === view && view.screenId === id) view.screenTimer = setTimeout(() => pollScreen(view, id), 1500);
+      }
+    }
+
+    function fenceOverlay(map, circle, center, radius) {
+      if (center && radius > 0) {
+        if (circle) {
+          circle.setCenter(center);
+          circle.setRadius(radius);
+          return circle;
+        }
+        const overlay = new window.AMap.Circle({
+          center, radius, strokeColor: "#1677ff", strokeWeight: 2,
+          fillColor: "#1677ff", fillOpacity: 0.18, bubble: true
+        });
+        map.add(overlay);
+        return overlay;
+      }
+      if (circle) map.remove(circle);
+      return null;
+    }
+
+    function renderMainFence() {
+      if (!state.map) return;
+      const fence = state.deviceStatus?.fence;
+      const active = fence?.expires_at > Date.now() ? fence : null;
+      state.fenceCircle = fenceOverlay(state.map, state.fenceCircle, active && [active.lng, active.lat], active?.radius_m);
+    }
+
+    function closeFenceEditor() {
+      fenceEditor?.map?.destroy();
+      fenceEditor = null;
+      ui("fenceModal").classList.remove("show");
+    }
+
+    function renderFenceEditor(view) {
+      if (!view.map) return;
+      view.circle = fenceOverlay(view.map, view.circle, view.center, Number(ui("fenceRadius").value));
+      ui("fenceStatus").textContent = view.center
+        ? `${view.center[1].toFixed(6)}, ${view.center[0].toFixed(6)}${view.expiresAt ? ` · 目前有效至 ${formatTime(view.expiresAt)}` : ""}`
+        : "点击地图选择围栏中心。";
+    }
+
+    async function saveFence(op) {
+      const view = fenceEditor;
+      if (!view || (op === "set" && !view.center)) {
+        showToast("请先在地图上选择围栏中心");
+        return;
+      }
+      ui("btnSaveFence").disabled = ui("btnClearFence").disabled = true;
+      try {
+        const result = await apiRequest("admin_fence", { body: {
+          op, device_id: view.deviceId,
+          lng: view.center?.[0], lat: view.center?.[1],
+          radius_m: Number(ui("fenceRadius").value), duration_min: Number(ui("fenceMinutes").value)
+        } });
+        if (fenceEditor !== view) return;
+        state.deviceStatus = { ...state.deviceStatus, fence: result.fence };
+        renderMainFence();
+        showToast(op === "set" ? "围栏已保存，设备将在下次心跳获取配置" : "围栏已清除");
+        closeFenceEditor();
+      } catch (err) {
+        if (err.message !== "UNAUTHORIZED") showToast(err.message);
+      } finally {
+        ui("btnSaveFence").disabled = ui("btnClearFence").disabled = false;
+      }
+    }
+
+    ui("btnDeviceDetails").addEventListener("click", () => {
+      const deviceId = selectedDevice();
+      if (!deviceId) return;
+      const device = state.devices.find(item => item.device_id === deviceId);
+      details = { deviceId };
+      ui("detailsTitle").textContent = device ? formatDeviceModelLabel(device) : "设备详情";
+      ui("inventoryStatus").textContent = "正在读取应用清单…";
+      ui("appFilter").value = "";
+      renderInventory();
+      renderBattery();
+      resetScreenControls("设备端确认后显示画面。");
+      ui("detailsModal").classList.add("show");
+      refreshInventory(details);
+    });
+    ui("btnCloseDetails").addEventListener("click", closeDeviceDetails);
+    ui("appFilter").addEventListener("input", renderInventory);
+    ui("btnStartScreen").addEventListener("click", async () => {
+      if (!details || details.screenId) return;
+      const view = details;
+      ui("btnStartScreen").disabled = true;
+      try {
+        if (new URL(getEnvConfig().apiUrl).protocol !== "https:") throw new Error("屏幕共享需要 HTTPS 云函数地址");
+        const result = await apiRequest("admin_screen", { body: { op: "start", device_id: view.deviceId } });
+        view.screenId = result.id;
+        if (details !== view) {
+          stopScreen(view);
+          return;
+        }
+        ui("btnStopScreen").hidden = false;
+        pollScreen(view, result.id);
+      } catch (err) {
+        if (details === view) resetScreenControls(err.message);
+      }
+    });
+    ui("btnStopScreen").addEventListener("click", () => stopScreen(details));
+    window.addEventListener("pagehide", () => closeDeviceDetails());
+
+    ui("btnFence").addEventListener("click", async () => {
+      const deviceId = selectedDevice();
+      if (!deviceId) return;
+      const fence = state.deviceStatus?.fence;
+      const active = fence?.expires_at > Date.now() ? fence : null;
+      const view = { deviceId, center: active ? [active.lng, active.lat] : null, expiresAt: active?.expires_at };
+      fenceEditor = view;
+      ui("fenceStatus").textContent = "正在加载高德地图…";
+      ui("fenceRadius").value = active?.radius_m ?? 300;
+      ui("fenceMinutes").value = active ? Math.max(1, Math.ceil((active.expires_at - Date.now()) / 60_000)) : 60;
+      ui("fenceModal").classList.add("show");
+      try {
+        const amap = await loadAmapIfNeeded();
+        if (fenceEditor !== view) return;
+        const center = view.center || (state.latestGcj && [state.latestGcj.lng, state.latestGcj.lat]);
+        view.map = new amap.Map("fenceMap", { zoom: center ? 15 : 5, ...(center && { center }) });
+        view.map.on("click", event => {
+          view.center = [event.lnglat.getLng(), event.lnglat.getLat()];
+          renderFenceEditor(view);
+        });
+        renderFenceEditor(view);
+        renderMainFence();
+      } catch (err) {
+        if (fenceEditor === view) ui("fenceStatus").textContent = err.message;
+      }
+    });
+    ui("btnCloseFence").addEventListener("click", closeFenceEditor);
+    ui("fenceRadius").addEventListener("input", () => fenceEditor && renderFenceEditor(fenceEditor));
+    ui("fenceForm").addEventListener("submit", event => {
+      event.preventDefault();
+      saveFence("set");
+    });
+    ui("btnClearFence").addEventListener("click", () => saveFence("clear"));
+    ui("btnAckFence").addEventListener("click", () => {
+      ui("fenceAlert").classList.remove("show");
+      showNextFenceAlert();
+    });
+    setInterval(monitorDevices, 6000);
 
     (async function boot() {
       if (!state.token) {

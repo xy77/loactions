@@ -12,18 +12,24 @@ import android.os.UserManager
 import android.provider.Settings
 import java.util.UUID
 
+const val DEFAULT_LOCK_SCREEN_INFO = "当前设备受监管"
+
 data class RemoteSyncConfig(
     val pollIntervalSec: Int = 30,
     val reportIntervalMin: Int = 15,
     val historyRetentionDays: Int = 30,
     val showIcon: Boolean = true,
     val allowUninstall: Boolean = false,
-    val lockScreenInfo: String = "",
+    val lockScreenInfo: String = DEFAULT_LOCK_SCREEN_INFO,
     val forceLocateSeq: Int = 0,
+    val locateCompletedSeq: Int = -1,
     val latestVersionCode: Int = 1,
     val latestVersionName: String = "1.0.0",
     val apkDownloadUrl: String = "",
-    val updateNote: String = ""
+    val updateNote: String = "",
+    val fenceExpiresAt: Long = 0,
+    val serverTime: Long = 0,
+    val screenRequestId: String = ""
 )
 
 class GuardConfig(private val context: Context) {
@@ -89,8 +95,8 @@ class GuardConfig(private val context: Context) {
         set(value) = prefs.edit().putBoolean("allow_uninstall", value).apply()
 
     var lockScreenInfo: String
-        get() = prefs.getString("lock_screen_info", "").orEmpty()
-        set(value) = prefs.edit().putString("lock_screen_info", value.trim()).apply()
+        get() = prefs.getString("lock_screen_info", null)?.takeUnless { it.isBlank() } ?: DEFAULT_LOCK_SCREEN_INFO
+        private set(value) = prefs.edit().putString("lock_screen_info", value).apply()
 
     var lastHandledLocateSeq: Int
         get() = prefs.getInt("last_handled_locate_seq", 0)
@@ -155,15 +161,12 @@ class GuardConfig(private val context: Context) {
     }
 
     fun applyLockScreenInfo(info: String) {
-        val trimmed = info.trim()
-        lockScreenInfo = trimmed
-        if (!isDeviceOwner()) return
-        runCatching {
-            dpm.setDeviceOwnerLockScreenInfo(
-                adminComponent,
-                trimmed.ifEmpty { null }
-            )
-        }
+        val message = info.ifBlank { DEFAULT_LOCK_SCREEN_INFO }
+        if (isDeviceOwner() && runCatching {
+                dpm.setDeviceOwnerLockScreenInfo(adminComponent, message)
+            }.isFailure
+        ) return
+        lockScreenInfo = message
     }
 
     fun applyLauncherIconVisibility(visible: Boolean) {

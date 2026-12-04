@@ -8,8 +8,11 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -17,10 +20,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class TrackerService : Service() {
 
@@ -29,6 +34,20 @@ class TrackerService : Service() {
     private lateinit var guardConfig: GuardConfig
     private lateinit var collector: LocationCollector
     private lateinit var silentUpdater: SilentUpdater
+    private val heartbeatWake = Channel<Unit>(Channel.CONFLATED)
+    private var inventoryJob: Job? = null
+    private var updateJob: Job? = null
+    @Volatile private var refreshInventory = true
+    @Volatile private var fenceUntilElapsed = 0L
+    @Volatile private var nextInventoryAt = 0L
+    private var nextFenceAt = 0L
+    private var screenRequestId = ""
+    private val unlockReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            refreshInventory = true
+            heartbeatWake.trySend(Unit)
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -37,12 +56,20 @@ class TrackerService : Service() {
         silentUpdater = SilentUpdater(this)
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
+        ContextCompat.registerReceiver(
+            this, unlockReceiver, IntentFilter(Intent.ACTION_USER_UNLOCKED), ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         guardConfig.applyDeviceOwnerPolicies()
         scheduleWatchdogAlarm()
         startHeartbeatLoop()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.getBooleanExtra("inventory", false) == true) refreshInventory = true
+        if (intent?.getBooleanExtra("wake", false) == true || refreshInventory) {
+            heartbeatWake.trySend(Unit)
+        }
+        scheduleWatchdogAlarm()
         if (loopJob?.isActive != true) {
             startHeartbeatLoop()
         }
@@ -58,6 +85,7 @@ class TrackerService : Service() {
         scheduleWatchdogAlarm()
         loopJob?.cancel()
         serviceScope.cancel()
+        unregisterReceiver(unlockReceiver)
         super.onDestroy()
     }
 
@@ -74,7 +102,8 @@ class TrackerService : Service() {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val triggerAt = SystemClock.elapsedRealtime() + 60_000L
+        val watchSec = if (SystemClock.elapsedRealtime() < fenceUntilElapsed) 30 else guardConfig.pollIntervalSec.coerceAtLeast(60)
+        val triggerAt = SystemClock.elapsedRealtime() + watchSec * 1000L
         runCatching {
             am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
         }
@@ -84,7 +113,13 @@ class TrackerService : Service() {
         loopJob?.cancel()
         loopJob = serviceScope.launch {
             while (isActive) {
-                runCatching {
+                val cycleStarted = SystemClock.elapsedRealtime()
+                var retryLocate = false
+                var reported = false
+                val power = getSystemService(PowerManager::class.java)
+                val wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:heartbeat")
+                wakeLock.acquire(85_000L)
+                try {
                     val remote = collector.syncConfig(guardConfig)
                     if (remote != null) {
                         guardConfig.pollIntervalSec = remote.pollIntervalSec
@@ -101,28 +136,86 @@ class TrackerService : Service() {
                             guardConfig.applyLockScreenInfo(remote.lockScreenInfo)
                         }
 
-                        if (remote.forceLocateSeq > guardConfig.lastHandledLocateSeq) {
-                            guardConfig.lastHandledLocateSeq = remote.forceLocateSeq
-                            collector.reportLocation(guardConfig, "manual")
+                        val fenceMs = (remote.fenceExpiresAt - remote.serverTime).coerceAtLeast(0)
+                        val hadFence = fenceUntilElapsed > SystemClock.elapsedRealtime()
+                        fenceUntilElapsed = SystemClock.elapsedRealtime() + fenceMs
+                        if (!hadFence && fenceMs > 0) scheduleWatchdogAlarm()
+
+                        if (guardConfig.isDeviceOwner()) {
+                            if (screenRequestId != remote.screenRequestId) {
+                                screenRequestId = remote.screenRequestId
+                                ScreenShareService.showRequest(this@TrackerService, screenRequestId.isNotEmpty())
+                            }
+                            updateInventory()
                         }
 
-                        if (remote.latestVersionCode > BuildConfig.VERSION_CODE &&
-                            remote.apkDownloadUrl.startsWith("http")
-                        ) {
-                            silentUpdater.downloadAndInstallSilently(
-                                remote.apkDownloadUrl,
-                                remote.latestVersionCode
-                            )
+                        val pendingLocate = if (remote.locateCompletedSeq >= 0) {
+                            remote.forceLocateSeq > remote.locateCompletedSeq
+                        } else {
+                            remote.forceLocateSeq > guardConfig.lastHandledLocateSeq
+                        }
+                        if (pendingLocate && remote.forceLocateSeq > 0) {
+                            reported = collector.reportLocation(guardConfig, "manual", remote.forceLocateSeq)
+                            retryLocate = !reported
+                            if (reported) guardConfig.lastHandledLocateSeq = remote.forceLocateSeq
                         }
                     }
 
                     val now = System.currentTimeMillis()
                     val intervalMs = guardConfig.reportIntervalMin * 60_000L
-                    if (guardConfig.lastAutoReportAt == 0L || now - guardConfig.lastAutoReportAt >= intervalMs) {
-                        collector.reportLocation(guardConfig, "auto")
+                    val elapsed = SystemClock.elapsedRealtime()
+                    val autoDue = guardConfig.lastAutoReportAt == 0L || now - guardConfig.lastAutoReportAt >= intervalMs
+                    if (!reported && !retryLocate && autoDue) {
+                        reported = collector.reportLocation(guardConfig, "auto")
+                        nextFenceAt = elapsed + 30_000L
                     }
+                    if (!reported && !retryLocate && !autoDue && elapsed < fenceUntilElapsed && elapsed >= nextFenceAt) {
+                        collector.reportLocation(guardConfig, "fence")
+                        nextFenceAt = elapsed + 30_000L
+                    }
+                    if (remote != null && remote.latestVersionCode > BuildConfig.VERSION_CODE &&
+                        remote.apkDownloadUrl.startsWith("http") && !retryLocate && updateJob?.isActive != true &&
+                        getSystemService(android.os.UserManager::class.java).isUserUnlocked
+                    ) {
+                        updateJob = serviceScope.launch {
+                            silentUpdater.downloadAndInstallSilently(remote.apkDownloadUrl, remote.latestVersionCode)
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    android.util.Log.w("TrackerService", "设备同步失败", e)
+                } finally {
+                    if (wakeLock.isHeld) runCatching { wakeLock.release() }
                 }
-                delay(guardConfig.pollIntervalSec * 1000L)
+                val wakeIn = when {
+                    retryLocate -> 10_000L
+                    SystemClock.elapsedRealtime() < fenceUntilElapsed -> {
+                        val period = minOf(guardConfig.pollIntervalSec * 1000L, 30_000L)
+                        (cycleStarted + period - SystemClock.elapsedRealtime()).coerceAtLeast(1_000L)
+                    }
+                    else -> guardConfig.pollIntervalSec * 1000L
+                }
+                withTimeoutOrNull(wakeIn) { heartbeatWake.receive() }
+            }
+        }
+    }
+
+    private fun updateInventory() {
+        val now = SystemClock.elapsedRealtime()
+        if (inventoryJob?.isActive == true || (!refreshInventory && now < nextInventoryAt)) return
+        refreshInventory = false
+        nextInventoryAt = now + 60_000L
+        inventoryJob = serviceScope.launch {
+            try {
+                val snapshot = DeviceInventory(this@TrackerService).snapshot() ?: return@launch
+                if (collector.postDevice(guardConfig, "device_inventory", snapshot) != null) {
+                    nextInventoryAt = SystemClock.elapsedRealtime() + 5 * 60_000L
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("TrackerService", "读取应用列表失败", e)
             }
         }
     }
@@ -158,8 +251,9 @@ class TrackerService : Service() {
         private const val CHANNEL_ID = "yuan_guard_sync_channel"
         private const val NOTIFICATION_ID = 1001
 
-        fun start(context: Context) {
+        fun start(context: Context, wake: Boolean = false, refreshInventory: Boolean = false) {
             val intent = Intent(context, TrackerService::class.java)
+                .putExtra("wake", wake).putExtra("inventory", refreshInventory)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 ContextCompat.startForegroundService(context, intent)
             } else {
