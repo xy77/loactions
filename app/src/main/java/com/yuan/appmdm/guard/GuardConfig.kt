@@ -1,11 +1,13 @@
 package com.yuan.appmdm.guard
 
+import android.Manifest
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.UserManager
 
 data class RemoteSyncConfig(
     val pollIntervalSec: Int = 30,
@@ -69,11 +71,11 @@ class GuardConfig(private val context: Context) {
     fun applyDeviceOwnerPolicies() {
         if (!isDeviceOwner()) return
         val permissions = mutableListOf(
-            android.Manifest.permission.ACCESS_FINE_LOCATION,
-            android.Manifest.permission.ACCESS_COARSE_LOCATION
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            permissions.add(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            permissions.add(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
         }
         for (perm in permissions) {
             runCatching {
@@ -84,6 +86,9 @@ class GuardConfig(private val context: Context) {
                     DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED
                 )
             }
+        }
+        runCatching {
+            dpm.clearUserRestriction(adminComponent, UserManager.DISALLOW_OUTGOING_CALLS)
         }
     }
 
