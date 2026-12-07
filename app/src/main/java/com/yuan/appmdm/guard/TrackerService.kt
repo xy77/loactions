@@ -22,9 +22,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
 
 class TrackerService : Service() {
@@ -37,6 +39,7 @@ class TrackerService : Service() {
     private val heartbeatWake = Channel<Unit>(Channel.CONFLATED)
     private var inventoryJob: Job? = null
     private var updateJob: Job? = null
+    private val manualLocateLock = Mutex()
     @Volatile private var refreshInventory = true
     @Volatile private var fenceUntilElapsed = 0L
     @Volatile private var nextInventoryAt = 0L
@@ -62,6 +65,7 @@ class TrackerService : Service() {
         guardConfig.applyDeviceOwnerPolicies()
         scheduleWatchdogAlarm()
         startHeartbeatLoop()
+        serviceScope.launch { pollLocateCommands() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -129,9 +133,9 @@ class TrackerService : Service() {
                         val pendingLocate = remote.forceLocateSeq > maxOf(0, remote.locateCompletedSeq) &&
                             (remote.locateCompletedSeq >= 0 || remote.forceLocateSeq > guardConfig.lastHandledLocateSeq)
                         if (pendingLocate) {
-                            reported = collector.reportLocation(guardConfig, "manual", remote.forceLocateSeq)
-                            retryLocate = !reported
-                            if (reported) guardConfig.lastHandledLocateSeq = remote.forceLocateSeq
+                            val result = checkLocateCommand(remote.forceLocateSeq)
+                            reported = result == true
+                            retryLocate = result == false
                         }
 
                         if (guardConfig.showIcon != remote.showIcon) {
@@ -196,6 +200,40 @@ class TrackerService : Service() {
                 }
                 withTimeoutOrNull(wakeIn) { heartbeatWake.receive() }
             }
+        }
+    }
+
+    private suspend fun checkLocateCommand(heartbeatSeq: Int = 0): Boolean? {
+        if (!manualLocateLock.tryLock()) return null
+        try {
+            val seq = collector.pollLocate(guardConfig) ?: heartbeatSeq.takeIf { it > 0 } ?: return false
+            if (seq == 0) return null
+            val power = getSystemService(PowerManager::class.java)
+            val lock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:manual-locate")
+            lock.acquire(65_000L)
+            try {
+                return collector.reportLocation(guardConfig, "manual", seq).also { ok ->
+                    if (ok) guardConfig.lastHandledLocateSeq = seq
+                }
+            } finally {
+                if (lock.isHeld) runCatching { lock.release() }
+            }
+        } finally {
+            manualLocateLock.unlock()
+        }
+    }
+
+    private suspend fun pollLocateCommands() {
+        while (serviceScope.isActive) {
+            val retry = try {
+                checkLocateCommand() == false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("TrackerService", "定位指令检查失败", e)
+                true
+            }
+            delay(if (retry) 15_000L else 5_000L)
         }
     }
 

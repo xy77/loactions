@@ -206,6 +206,9 @@ class LocationCollector(private val context: Context) {
         )
     }
 
+    suspend fun pollLocate(config: GuardConfig): Int? =
+        postDevice(config, "device_locate_poll", JSONObject())?.optJSONObject("data")?.optInt("seq")
+
     suspend fun reportLocation(config: GuardConfig, triggerType: String, locateSeq: Int = 0): Boolean {
         if (config.apiUrl.isBlank() || config.deviceSecret.isBlank()) return false
         val maxAge = when {

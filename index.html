@@ -425,6 +425,7 @@
             <button id="btnOpenAdmin" class="btn dropdown-item" type="button">设备设置</button>
             <button id="btnOpenUpdate" class="btn dropdown-item" type="button">静默更新发布</button>
             <button id="btnOpenEnvironment" class="btn dropdown-item" type="button">本机设置与密钥</button>
+            <button id="btnOpenLocateLog" class="btn dropdown-item" type="button">日志</button>
             <hr />
             <button id="btnOpenPassword" class="btn dropdown-item" type="button">修改管理密码</button>
             <button id="btnRelogin" class="btn dropdown-item danger-text" type="button">退出登录</button>
@@ -594,6 +595,22 @@
     </div>
   </div>
 
+  <div id="locateLogModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="locateLogTitle">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div id="locateLogTitle" class="modal-title">定位指令日志</div>
+        <button id="btnCloseLocateLog" class="btn btn-ghost" type="button">关闭</button>
+      </div>
+      <p id="locateLogStatus" class="detail-text" aria-live="polite"></p>
+      <div class="section-card" style="line-height:1.9">
+        <div>下发时间 <strong id="locateRequestedAt">—</strong></div>
+        <div>设备接收 <strong id="locateReceivedAt">—</strong></div>
+        <div>回执时间 <strong id="locateCompletedAt">—</strong></div>
+      </div>
+      <button id="btnRefreshLocateLog" class="btn btn-ghost" type="button">刷新日志</button>
+    </div>
+  </div>
+
   <div id="passwordModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="passwordTitle">
     <div class="modal-box login-box">
       <div class="modal-header">
@@ -675,6 +692,7 @@
   </div>
 
   <script>
+    const ui = (id) => document.getElementById(id);
     const DEFAULTS = {
       apiUrl: "https://env-00jxh249dhem.dev-hz.cloudbasefunction.cn/App-MDM-api",
       amapKey: "a396677c421ae48948995f6fa713ace8",
@@ -769,6 +787,7 @@
       closeDropdowns();
       ui("adminModal").classList.remove("show");
       closeUpdateModal(false);
+      closeLocateLog(false);
       closePasswordModal(false);
       closeFenceEditor();
       state.pendingLocate.clear();
@@ -1104,8 +1123,10 @@
     function renderInstalledVersion() {
       const status = state.deviceStatus;
       const code = status?.app_version_code ?? state.latestLocation?.app_version_code;
-      const name = status?.app_version_name;
-      ui("pillVersion").textContent = name ? `版本: ${name} (${code})` : `版本: ${code ?? "--"}`;
+      const legacyVersions = { 1: "1.0.0", 2: "1.1.0", 3: "1.1.1", 4: "1.1.2" };
+      const name = status?.app_version_name || legacyVersions[code];
+      ui("pillVersion").textContent = name ? `v${name.replace(/^v/i, "")}`
+        : code == null ? "版本: --" : `版本号 ${code}`;
     }
 
     async function refreshDashboard({ focusLatest = false, deviceId = state.selectedDeviceId } = {}) {
@@ -1535,6 +1556,52 @@
       ui("inpOldPwd").focus();
     });
     document.getElementById("btnClosePassword").addEventListener("click", () => closePasswordModal());
+
+    let locateLogView = null;
+    function closeLocateLog(restoreFocus = true) {
+      locateLogView = null;
+      ui("locateLogModal").classList.remove("show");
+      if (restoreFocus) ui("adminMenu").querySelector("summary").focus();
+    }
+
+    async function refreshLocateLog() {
+      const view = locateLogView;
+      if (!view || view.loading) return;
+      view.loading = true;
+      ui("btnRefreshLocateLog").disabled = true;
+      try {
+        const log = await apiRequest("admin_locate_log", { body: { device_id: view.deviceId } });
+        if (locateLogView !== view) return;
+        const resultText = { located: "定位已上报", cached: "已上报近期缓存", unavailable: "设备未取得位置" };
+        ui("locateLogStatus").textContent = log.seq
+          ? `${view.name} · 指令 #${log.seq} · ${resultText[log.result] || (log.completed_at
+            ? "已回执" : log.received_at ? "等待回执" : "等待设备接收")}`
+          : `${view.name} · 暂无定位指令`;
+        ui("locateRequestedAt").textContent = log.requested_at ? formatTime(log.requested_at) : "—";
+        ui("locateReceivedAt").textContent = log.received_at ? formatTime(log.received_at) : "—";
+        ui("locateCompletedAt").textContent = log.completed_at ? formatTime(log.completed_at) : "—";
+      } catch (err) {
+        if (locateLogView === view) ui("locateLogStatus").textContent = err.message;
+      } finally {
+        view.loading = false;
+        if (locateLogView === view) ui("btnRefreshLocateLog").disabled = false;
+      }
+    }
+
+    ui("btnOpenLocateLog").addEventListener("click", () => {
+      closeDropdown(ui("adminMenu"));
+      const deviceId = selectedDevice();
+      if (!deviceId) return;
+      const device = state.devices.find(item => item.device_id === deviceId);
+      locateLogView = { deviceId, name: device ? formatDeviceModelLabel(device) : deviceId };
+      ui("locateLogStatus").textContent = "正在读取日志…";
+      for (const id of ["locateRequestedAt", "locateReceivedAt", "locateCompletedAt"]) ui(id).textContent = "—";
+      ui("locateLogModal").classList.add("show");
+      ui("btnCloseLocateLog").focus();
+      refreshLocateLog();
+    });
+    ui("btnCloseLocateLog").addEventListener("click", () => closeLocateLog());
+    ui("btnRefreshLocateLog").addEventListener("click", refreshLocateLog);
     function closeDropdown(dropdown, restoreFocus = false) {
       dropdown.open = false;
       if (restoreFocus) dropdown.querySelector("summary").focus();
@@ -1552,6 +1619,7 @@
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape") {
         if (ui("passwordModal").classList.contains("show")) closePasswordModal();
+        else if (locateLogView) closeLocateLog();
         else if (ui("updateModal").classList.contains("show")) closeUpdateModal();
         else if (ui("adminModal").classList.contains("show")) closeAdminModal();
         else {
@@ -1590,7 +1658,6 @@
       }
     });
 
-    const ui = (id) => document.getElementById(id);
     const fenceAlerts = [];
     let monitorBusy = false;
     let details = null;
@@ -1951,6 +2018,7 @@
       showNextFenceAlert();
     });
     setInterval(monitorDevices, 6000);
+    setInterval(refreshLocateLog, 5000);
 
     (async function boot() {
       if (!state.token) {

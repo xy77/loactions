@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -13,6 +14,7 @@ import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -25,6 +27,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.util.ArrayDeque
@@ -34,6 +37,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var guardConfig: GuardConfig
     private lateinit var tvStatus: TextView
     private lateinit var tvVersion: TextView
+    private lateinit var tapHint: TextView
+    private var tapHintJob: Job? = null
     private lateinit var etApiUrl: EditText
     private lateinit var etDeviceSecret: EditText
 
@@ -64,7 +69,20 @@ class MainActivity : AppCompatActivity() {
         guardConfig = GuardConfig(this)
         pendingScreenId = savedInstanceState?.getString("pending_screen_id").orEmpty()
         val root = buildUi()
-        setContentView(root)
+        tapHint = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            setPadding(28, 16, 28, 16)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#E62E3035"))
+                cornerRadius = 24f
+            }
+            visibility = android.view.View.GONE
+            accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        setContentView(FrameLayout(this).apply {
+            addView(root, FrameLayout.LayoutParams(-1, -1))
+            addView(tapHint, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        })
 
         bindEscapeVersionClicks()
 
@@ -204,14 +222,14 @@ class MainActivity : AppCompatActivity() {
                 refreshStatusText()
                 Toast.makeText(
                     this@MainActivity,
-                    if (nextVisible) "桌面图标已显示" else "桌面图标已隐藏（可通过 ${BuildConfig.URL_SCHEME}://admin 唤起）",
+                    if (nextVisible) "桌面图标已显示" else "桌面图标已隐藏，可用已授权的 USB 调试打开 Yuan",
                     Toast.LENGTH_LONG
                 ).show()
             }
         }
 
         tvVersion = TextView(this).apply {
-            text = "版本 v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+            text = "v${packageManager.getPackageInfo(packageName, 0).versionName ?: BuildConfig.VERSION_NAME}"
             textSize = 13f
             setTextColor(Color.parseColor("#6B7280"))
             gravity = Gravity.CENTER
@@ -254,13 +272,17 @@ class MainActivity : AppCompatActivity() {
             tapTimestamps.addLast(now)
             if (tapTimestamps.size >= 10) {
                 tapTimestamps.clear()
+                tapHintJob?.cancel()
+                tapHint.visibility = android.view.View.GONE
                 showEscapeDialog()
             } else if (tapTimestamps.size >= 5) {
-                Toast.makeText(
-                    this,
-                    "再点 ${10 - tapTimestamps.size} 次打开超级管理员退出验证",
-                    Toast.LENGTH_SHORT
-                ).show()
+                tapHint.text = "再点 ${10 - tapTimestamps.size} 次打开超级管理员退出验证"
+                tapHint.visibility = android.view.View.VISIBLE
+                tapHintJob?.cancel()
+                tapHintJob = lifecycleScope.launch {
+                    delay(1_000)
+                    tapHint.visibility = android.view.View.GONE
+                }
             }
         }
     }
