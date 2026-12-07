@@ -182,6 +182,8 @@ class LocationCollector(private val context: Context) {
         val d = postDevice(config, "device_sync", JSONObject().apply {
             put("device_name", config.deviceName)
             put("protocol_version", 2)
+            put("app_version_code", BuildConfig.VERSION_CODE)
+            put("app_version_name", BuildConfig.VERSION_NAME)
             put("battery", battery.level)
             put("is_charging", battery.isCharging)
         })?.optJSONObject("data") ?: return null
@@ -206,10 +208,17 @@ class LocationCollector(private val context: Context) {
 
     suspend fun reportLocation(config: GuardConfig, triggerType: String, locateSeq: Int = 0): Boolean {
         if (config.apiUrl.isBlank() || config.deviceSecret.isBlank()) return false
-        val boundedFix = triggerType == "fence" || locateSeq > 0
-        val loc = collectBestLocation(if (boundedFix) 30_000L else Long.MAX_VALUE) ?: return false
+        val maxAge = when {
+            triggerType == "fence" -> 30_000L
+            locateSeq > 0 -> 120_000L
+            else -> 300_000L
+        }
+        val loc = collectBestLocation(maxAge, if (locateSeq > 0) 35_000L else 12_000L)
+        if (loc == null || fixAgeMs(loc.elapsedRealtimeNanos) > maxAge) {
+            if (locateSeq <= 0) return false
+            return postDevice(config, "device_locate_unavailable", JSONObject().put("locate_seq", locateSeq)) != null
+        }
         val age = fixAgeMs(loc.elapsedRealtimeNanos)
-        if (boundedFix && age > 30_000L) return false
         val bat = readBattery()
         val nowMs = System.currentTimeMillis()
 
@@ -223,6 +232,7 @@ class LocationCollector(private val context: Context) {
             put("battery", bat.level)
             put("is_charging", bat.isCharging)
             put("app_version_code", BuildConfig.VERSION_CODE)
+            put("app_version_name", BuildConfig.VERSION_NAME)
             put("trigger_type", triggerType)
             put("timestamp", nowMs - age)
             put("fix_age_ms", age)

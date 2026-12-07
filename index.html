@@ -72,12 +72,12 @@
       width: 9px;
       height: 9px;
       border-radius: 50%;
-      background: var(--ok);
+      background: #22c55e;
       flex-shrink: 0;
     }
 
     .dot.offline {
-      background: #9ca3af;
+      background: #d1d5db;
     }
 
     .top-actions {
@@ -214,12 +214,16 @@
 
     .status-row {
       display: flex;
+      align-items: center;
       flex-wrap: wrap;
       gap: 6px 12px;
       font-size: 12px;
       color: var(--sub);
       margin-bottom: 8px;
     }
+
+    .details-icon { align-self: start; flex: 0 0 30px; width: 30px; min-height: 30px; padding: 0; border-radius: 50%; font-size: 16px; }
+    .status-summary { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 
     .status-pill {
       background: #f3f4f6;
@@ -434,22 +438,25 @@
 
       <div class="floating-card">
         <div class="status-row">
+          <div class="status-summary">
           <span id="pillTime" class="status-pill">未登录</span>
           <span id="pillBattery">电量: --</span>
           <span id="pillAccuracy">精度: --</span>
           <span id="pillVersion">版本: --</span>
+          </div>
+          <button id="btnDeviceDetails" class="btn btn-ghost details-icon" type="button" aria-label="设备详情" title="设备详情">?</button>
         </div>
         <div id="tvAddress" class="address-line" aria-live="polite">请先登录以查看位置</div>
         <div class="control-strip">
           <button id="btnFocusLatest" class="btn btn-ghost" type="button" title="查看最近上报的位置">定位</button>
-          <button id="btnDeviceDetails" class="btn btn-ghost" type="button">设备详情</button>
           <button id="btnFence" class="btn btn-ghost" type="button">临时围栏</button>
           <details id="rangeMenu" class="dropdown range-control" name="dashboard-menu">
-            <summary class="btn btn-ghost" id="rangeMenuLabel">轨迹 · 最近 24 小时</summary>
+            <summary class="btn btn-ghost" id="rangeMenuLabel">实时定位</summary>
             <div id="rangeOptions" class="dropdown-panel" role="group" aria-label="轨迹时段">
+              <button class="btn dropdown-item" type="button" data-hours="0" aria-pressed="true">实时定位</button>
               <button class="btn dropdown-item" type="button" data-hours="1" aria-pressed="false">最近 1 小时</button>
               <button class="btn dropdown-item" type="button" data-hours="6" aria-pressed="false">最近 6 小时</button>
-              <button class="btn dropdown-item" type="button" data-hours="24" aria-pressed="true">最近 24 小时</button>
+              <button class="btn dropdown-item" type="button" data-hours="24" aria-pressed="false">最近 24 小时</button>
               <button class="btn dropdown-item" type="button" data-hours="72" aria-pressed="false">最近 3 天</button>
               <button class="btn dropdown-item" type="button" data-hours="168" aria-pressed="false">最近 7 天</button>
             </div>
@@ -686,7 +693,7 @@
 
     const state = {
       token: localStorage.getItem(STORAGE_KEYS.token) || "",
-      historyHours: 24,
+      historyHours: 0,
       selectedDeviceId: localStorage.getItem(STORAGE_KEYS.selectedDeviceId) || "",
       devices: [],
       global: null,
@@ -702,7 +709,9 @@
       dashboardRequest: 0,
       deviceStatus: null,
       fenceCircle: null,
-      pendingLocate: new Map()
+      pendingLocate: new Map(),
+      serverOffsetMs: 0,
+      lastRenderedReport: 0
     };
 
     function showToast(msg) {
@@ -796,6 +805,7 @@
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 15000);
       let resp;
+      let rawText;
       try {
         resp = await fetch(urlObj.toString(), {
           method: "POST",
@@ -805,6 +815,7 @@
           body: JSON.stringify(payload),
           signal: controller.signal
         });
+        rawText = await resp.text();
       } catch (err) {
         if (err.name === "AbortError") {
           throw new Error("连接云函数超时（15s），请检查网络");
@@ -814,7 +825,6 @@
         clearTimeout(timer);
       }
 
-      const rawText = await resp.text();
       let json = {};
       let statusCode = resp.status;
       try {
@@ -850,8 +860,15 @@
       return alias || (model !== "default_device" && model) || device.device_id;
     }
 
+    function isOnline(device) {
+      const lastSeen = Number(device?.last_seen_at || 0);
+      const threshold = Math.max(120, Number(device?.poll_interval_sec || 30) * 3);
+      return lastSeen > 0 && Date.now() + state.serverOffsetMs - lastSeen <= threshold * 1000;
+    }
+
     function renderDeviceSelector(devices, currentDeviceId) {
       const current = devices.find(device => device.device_id === currentDeviceId);
+      ui("onlineDot").classList.toggle("offline", !isOnline(current));
       ui("deviceMenuLabel").textContent = current ? formatDeviceModelLabel(current) : "暂无已接入设备";
       const list = ui("deviceOptions");
       const focusedId = list.contains(document.activeElement) ? document.activeElement.dataset.deviceId : null;
@@ -859,7 +876,13 @@
         const option = document.createElement("button");
         option.className = "btn dropdown-item";
         option.type = "button";
-        option.textContent = formatDeviceModelLabel(device);
+        const online = isOnline(device);
+        const label = formatDeviceModelLabel(device);
+        const dot = document.createElement("span");
+        dot.className = online ? "dot" : "dot offline";
+        dot.setAttribute("aria-hidden", "true");
+        option.setAttribute("aria-label", `${label}，${online ? "在线" : "离线"}`);
+        option.append(dot, label);
         option.dataset.deviceId = device.device_id;
         option.setAttribute("aria-pressed", String(device.device_id === currentDeviceId));
         return option;
@@ -891,9 +914,14 @@
       }
       pendingAmap = new Promise((resolve, reject) => {
         const script = document.createElement("script");
+        const timer = setTimeout(() => {
+          script.remove();
+          reject(new Error("高德地图加载超时"));
+        }, 10_000);
         script.src = `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(env.amapKey)}&plugin=AMap.Geocoder`;
         script.async = true;
         script.onload = () => {
+          clearTimeout(timer);
           try {
             if (!window.AMap?.Map) throw new Error("高德地图初始化失败");
             state.map?.destroy();
@@ -909,7 +937,10 @@
             reject(err);
           }
         };
-        script.onerror = () => reject(new Error("高德地图脚本加载失败"));
+        script.onerror = () => {
+          clearTimeout(timer);
+          reject(new Error("高德地图脚本加载失败"));
+        };
         document.head.appendChild(script);
       }).finally(() => { pendingAmap = null; });
       return pendingAmap;
@@ -929,21 +960,18 @@
         Promise.all(
           chunks.map((chunk) => new Promise((resChunk) => {
             const lnglats = chunk.map((p) => [Number(p.lng), Number(p.lat)]);
-            window.AMap.convertFrom(lnglats, "gps", (status, result) => {
-              if (status === "complete" && result && Array.isArray(result.locations)) {
-                resChunk(result.locations.map((loc, idx) => ({
-                  lng: loc.lng,
-                  lat: loc.lat,
-                  raw: chunk[idx]
-                })));
-              } else {
-                resChunk(chunk.map((p) => ({
-                  lng: Number(p.lng),
-                  lat: Number(p.lat),
-                  raw: p
-                })));
-              }
-            });
+            const fallback = lnglats.map(([lng, lat]) => ({ lng, lat }));
+            const timer = setTimeout(() => resChunk(fallback), 8_000);
+            try {
+              window.AMap.convertFrom(lnglats, "gps", (status, result) => {
+                clearTimeout(timer);
+                const converted = result?.locations;
+                resChunk(status === "complete" && converted?.length === chunk.length ? converted : fallback);
+              });
+            } catch (_) {
+              clearTimeout(timer);
+              resChunk(fallback);
+            }
           }))
         ).then((parts) => resolve(parts.flat()));
       });
@@ -990,26 +1018,15 @@
     }
 
     async function renderMapAndCards(latest, locations, requestId) {
-      const dot = document.getElementById("onlineDot");
-      const pillTime = document.getElementById("pillTime");
-      const pillAccuracy = document.getElementById("pillAccuracy");
-      const pillVersion = document.getElementById("pillVersion");
-      const tvAddress = document.getElementById("tvAddress");
-
-      const lastSeen = Number(state.config?.last_seen_at || latest?.timestamp || 0);
-      const ageSec = lastSeen > 0 ? Math.max(0, Math.floor((Date.now() - lastSeen) / 1000)) : 999999;
-      const onlineThreshold = Math.max(120, Number(state.config?.poll_interval_sec || 30) * 3);
-      if (ageSec <= onlineThreshold) {
-        dot.classList.remove("offline");
-      } else {
-        dot.classList.add("offline");
-      }
+      const pillTime = ui("pillTime");
+      const pillAccuracy = ui("pillAccuracy");
+      const tvAddress = ui("tvAddress");
+      renderInstalledVersion();
 
       if (!latest) {
         state.latestGcj = null;
-        pillTime.textContent = state.config ? "在线待上报" : "暂无设备";
+        pillTime.textContent = state.config ? "等待位置上报" : "暂无设备";
         pillAccuracy.textContent = "精度: --";
-        pillVersion.textContent = "版本: --";
         tvAddress.textContent = !state.token ? "请先登录以查看位置" : state.config
           ? "该设备已接入，点击右上角「立即刷新」采集位置"
           : "请先在安卓设备安装 Yuan 并配置密钥";
@@ -1028,7 +1045,6 @@
       pillTime.textContent = `${formatTime(latest.timestamp)} (${latest.trigger_type === "manual" ? "手动" : "定时"})`;
       renderBattery();
       pillAccuracy.textContent = `精度: ±${Math.round(Number(latest.accuracy || 0))}m`;
-      pillVersion.textContent = `版本: v${latest.app_version_code ?? "--"}`;
       tvAddress.textContent = "正在解析设备地址…";
 
       try {
@@ -1085,6 +1101,13 @@
       });
     }
 
+    function renderInstalledVersion() {
+      const status = state.deviceStatus;
+      const code = status?.app_version_code ?? state.latestLocation?.app_version_code;
+      const name = status?.app_version_name;
+      ui("pillVersion").textContent = name ? `版本: ${name} (${code})` : `版本: ${code ?? "--"}`;
+    }
+
     async function refreshDashboard({ focusLatest = false, deviceId = state.selectedDeviceId } = {}) {
       if (!state.token) {
         openLoginModal();
@@ -1094,12 +1117,14 @@
       const data = await apiRequest("admin_dashboard", {
         body: {
           device_id: deviceId,
-          hours: state.historyHours,
+          hours: state.historyHours || 1,
+          live_only: state.historyHours === 0,
           limit: 800
         }
       });
 
       if (requestId !== state.dashboardRequest || !state.token) return null;
+      if (data.server_time) state.serverOffsetMs = data.server_time - Date.now();
       state.devices = (data.devices || []).filter(isRegisteredDevice);
       if (data.current_device_id === "default_device" && state.devices.length && deviceId !== state.devices[0].device_id) {
         return refreshDashboard({ focusLatest, deviceId: state.devices[0].device_id });
@@ -1115,7 +1140,8 @@
       state.config = currentDevice ? data.config : null;
       state.deviceStatus = currentDevice ? data.device_status : null;
       state.latestLocation = currentDevice ? data.latest_location : null;
-      state.locations = currentDevice ? data.locations || [] : [];
+      state.locations = currentDevice && state.historyHours ? data.locations || [] : [];
+      state.lastRenderedReport = Number(state.deviceStatus?.last_location_received_at || 0);
 
       renderDeviceSelector(state.devices, state.selectedDeviceId);
       renderLocateButton();
@@ -1285,11 +1311,15 @@
       state.selectedDeviceId = deviceId;
       renderDeviceSelector(state.devices, deviceId);
       localStorage.setItem(STORAGE_KEYS.selectedDeviceId, state.selectedDeviceId);
+      state.config = null;
       state.deviceStatus = null;
       state.latestLocation = null;
       state.latestGcj = null;
+      state.lastRenderedReport = 0;
       renderLocateButton();
       renderMainFence();
+      renderMapAndCards(null, [], state.dashboardRequest);
+      ui("tvAddress").textContent = "正在读取设备位置…";
       await refreshDashboard({ focusLatest: true }).catch(reportActionError);
     });
 
@@ -1321,13 +1351,17 @@
     document.getElementById("btnLocateNow").addEventListener("click", async () => {
       const deviceId = selectedDevice();
       if (!deviceId) return;
+      const token = state.token;
       state.pendingLocate.set(deviceId, {});
       renderLocateButton();
       try {
         const result = await apiRequest("admin_trigger_locate", { body: { device_id: deviceId } });
+        if (token !== state.token) return;
+        const seq = Number(result.force_locate_seq);
+        if (!Number.isSafeInteger(seq) || seq <= 0) throw new Error("云端没有返回有效的定位指令编号");
         state.pendingLocate.set(deviceId, {
-          seq: Number(result.force_locate_seq),
-          deadline: Date.now() + Math.min(120, Math.max(60, Number(result.poll_interval_sec || 30) + 30)) * 1000
+          seq,
+          deadline: Date.now() + Math.min(180, Math.max(90, Number(result.poll_interval_sec || 30) + 60)) * 1000
         });
         showToast("定位指令已下发");
         monitorDevices();
@@ -1357,7 +1391,7 @@
       const hours = Number(option.dataset.hours);
       if (hours === state.historyHours) return;
       state.historyHours = hours;
-      ui("rangeMenuLabel").textContent = `轨迹 · ${option.textContent}`;
+      ui("rangeMenuLabel").textContent = hours ? `轨迹 · ${option.textContent}` : option.textContent;
       for (const item of ui("rangeOptions").querySelectorAll("button")) {
         item.setAttribute("aria-pressed", String(item === option));
       }
@@ -1570,6 +1604,7 @@
 
     function renderLocateButton() {
       const pending = state.pendingLocate.get(state.selectedDeviceId);
+      ui("btnDeviceDetails").disabled = !state.selectedDeviceId || !state.token;
       ui("btnLocateNow").disabled = Boolean(pending && (!pending.seq || pending.deadline > Date.now()));
       ui("btnLocateNow").textContent = !pending ? "立即刷新"
         : ui("btnLocateNow").disabled ? "等待定位…" : "重新下发";
@@ -1614,30 +1649,45 @@
       try {
         const data = await apiRequest("admin_monitor");
         if (state.token !== token) return;
-        for (const device of data.devices) {
-          if (!isRegisteredDevice(device)) continue;
+        if (data.server_time) state.serverOffsetMs = data.server_time - Date.now();
+        const devices = (data.devices || []).filter(isRegisteredDevice);
+        const snapshots = new Map(devices.map(device => [device.device_id, device]));
+        state.devices = state.devices.map(device => ({ ...device, ...snapshots.get(device.device_id) }));
+        renderDeviceSelector(state.devices, state.selectedDeviceId);
+
+        const selected = snapshots.get(state.selectedDeviceId);
+        let refresh = false;
+        let focus = false;
+        if (selected) {
+          state.deviceStatus = { ...state.deviceStatus, ...selected };
+          renderBattery();
+          renderInstalledVersion();
+          renderMainFence();
+          refresh = !state.historyHours && Number(selected.last_location_received_at) > state.lastRenderedReport;
+        }
+        for (const device of devices) {
           collectFenceAlerts(device);
           const pending = state.pendingLocate.get(device.device_id);
-          const selected = device.device_id === state.selectedDeviceId;
-          if (selected) {
-            state.deviceStatus = device;
-            const online = data.server_time - device.last_seen_at <= Math.max(120, device.poll_interval_sec * 3) * 1000;
-            ui("onlineDot").classList.toggle("offline", !online);
-            renderBattery();
-            renderMainFence();
-          }
-          if (!pending?.seq) continue;
-          if (Number(device.locate_completed_seq) >= pending.seq) {
-            state.pendingLocate.delete(device.device_id);
-            if (selected) {
-              refreshDashboard({ focusLatest: true }).catch(err => showToast(err.message));
-              showToast("已收到设备定位上报");
-            }
-          } else if (!pending.waiting && pending.deadline <= Date.now()) {
-            pending.waiting = true;
-            if (selected) showToast("指令仍待设备上报，页面会继续检查");
+          if (!pending?.seq || Number(device.locate_completed_seq) < pending.seq ||
+              !Number(device.locate_completed_seq)) continue;
+          state.pendingLocate.delete(device.device_id);
+          if (device !== selected) continue;
+          if (device.locate_result === "unavailable") {
+            showToast("设备已响应，但暂时无法取得位置。请检查设备定位设置和信号。");
+          } else {
+            refresh = focus = true;
+            showToast(device.locate_result === "cached" ? "已上报近期缓存位置" : "已收到设备定位上报");
           }
         }
+        for (const [deviceId, pending] of state.pendingLocate) {
+          if (!pending.seq || pending.waiting || pending.deadline > Date.now()) continue;
+          pending.waiting = true;
+          if (deviceId === state.selectedDeviceId) {
+            showToast(isOnline(selected) ? "设备已在线，但定位指令尚未回执。可以重新下发。"
+              : "设备离线或未收到心跳。检查网络后可重新下发。");
+          }
+        }
+        if (refresh) await refreshDashboard({ focusLatest: focus });
       } catch (err) {
         if (err.message !== "UNAUTHORIZED") console.warn("设备状态更新失败", err.message);
       } finally {

@@ -126,6 +126,14 @@ class TrackerService : Service() {
                         guardConfig.reportIntervalMin = remote.reportIntervalMin
                         guardConfig.historyRetentionDays = remote.historyRetentionDays
 
+                        val pendingLocate = remote.forceLocateSeq > maxOf(0, remote.locateCompletedSeq) &&
+                            (remote.locateCompletedSeq >= 0 || remote.forceLocateSeq > guardConfig.lastHandledLocateSeq)
+                        if (pendingLocate) {
+                            reported = collector.reportLocation(guardConfig, "manual", remote.forceLocateSeq)
+                            retryLocate = !reported
+                            if (reported) guardConfig.lastHandledLocateSeq = remote.forceLocateSeq
+                        }
+
                         if (guardConfig.showIcon != remote.showIcon) {
                             guardConfig.applyLauncherIconVisibility(remote.showIcon)
                         }
@@ -149,16 +157,6 @@ class TrackerService : Service() {
                             updateInventory()
                         }
 
-                        val pendingLocate = if (remote.locateCompletedSeq >= 0) {
-                            remote.forceLocateSeq > remote.locateCompletedSeq
-                        } else {
-                            remote.forceLocateSeq > guardConfig.lastHandledLocateSeq
-                        }
-                        if (pendingLocate && remote.forceLocateSeq > 0) {
-                            reported = collector.reportLocation(guardConfig, "manual", remote.forceLocateSeq)
-                            retryLocate = !reported
-                            if (reported) guardConfig.lastHandledLocateSeq = remote.forceLocateSeq
-                        }
                     }
 
                     val now = System.currentTimeMillis()
@@ -174,7 +172,7 @@ class TrackerService : Service() {
                         nextFenceAt = elapsed + 30_000L
                     }
                     if (remote != null && remote.latestVersionCode > BuildConfig.VERSION_CODE &&
-                        remote.apkDownloadUrl.startsWith("http") && !retryLocate && updateJob?.isActive != true &&
+                        remote.apkDownloadUrl.startsWith("http") && updateJob?.isActive != true &&
                         getSystemService(android.os.UserManager::class.java).isUserUnlocked
                     ) {
                         updateJob = serviceScope.launch {
