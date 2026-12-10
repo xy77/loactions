@@ -193,6 +193,7 @@ class LocationCollector(private val context: Context) {
             historyRetentionDays = d.optInt("history_retention_days", config.historyRetentionDays).coerceIn(1, 90),
             showIcon = d.optBoolean("show_icon", config.showIcon),
             allowUninstall = d.optBoolean("allow_uninstall", config.allowUninstall),
+            allowDeviceAppUninstall = d.optBoolean("allow_device_app_uninstall", config.allowDeviceAppUninstall),
             lockScreenInfo = d.optString("lock_screen_info").ifBlank { DEFAULT_LOCK_SCREEN_INFO },
             forceLocateSeq = d.optInt("force_locate_seq", 0),
             locateCompletedSeq = d.optInt("locate_completed_seq", -1),

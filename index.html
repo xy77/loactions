@@ -520,9 +520,14 @@
           <input id="chkShowIcon" class="switch-input" type="checkbox" />
         </div>
         <div class="switch-row">
-          <span class="form-label" style="margin:0;">允许卸载应用 (Device Owner 防卸载控制)</span>
+          <label class="form-label" for="chkAllowUninstall" style="margin:0;">允许卸载 Yuan</label>
           <input id="chkAllowUninstall" class="switch-input" type="checkbox" />
         </div>
+        <div class="switch-row">
+          <label class="form-label" for="chkAllowDeviceAppUninstall" style="margin:0;">允许整台设备卸载应用</label>
+          <input id="chkAllowDeviceAppUninstall" class="switch-input" type="checkbox" />
+        </div>
+        <p class="detail-text">关闭设备级开关会禁止系统卸载应用。Yuan 持有 Device Owner 时，卸载前还需解除监管。</p>
         <button id="btnSaveConfig" class="btn btn-primary" type="button" style="width:100%; margin-top:8px;">保存当前设备配置</button>
       </div>
 
@@ -1298,6 +1303,7 @@
       document.getElementById("inpRetentionDays").value = c.history_retention_days ?? 30;
       document.getElementById("chkShowIcon").checked = c.show_icon !== false;
       document.getElementById("chkAllowUninstall").checked = Boolean(c.allow_uninstall);
+      document.getElementById("chkAllowDeviceAppUninstall").checked = c.allow_device_app_uninstall !== false;
       document.getElementById("inpLockScreenInfo").value = c.lock_screen_info || "当前设备受监管";
     }
 
@@ -1490,6 +1496,7 @@
             history_retention_days: Number(document.getElementById("inpRetentionDays").value),
             show_icon: Boolean(document.getElementById("chkShowIcon").checked),
             allow_uninstall: Boolean(document.getElementById("chkAllowUninstall").checked),
+            allow_device_app_uninstall: document.getElementById("chkAllowDeviceAppUninstall").checked,
             lock_screen_info: document.getElementById("inpLockScreenInfo").value
           }
         });

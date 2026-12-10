@@ -144,6 +144,9 @@ class TrackerService : Service() {
                         if (guardConfig.allowUninstall != remote.allowUninstall) {
                             guardConfig.applyUninstallPolicy(remote.allowUninstall)
                         }
+                        if (guardConfig.allowDeviceAppUninstall != remote.allowDeviceAppUninstall) {
+                            guardConfig.applyDeviceAppUninstallPolicy(remote.allowDeviceAppUninstall)
+                        }
                         if (guardConfig.lockScreenInfo != remote.lockScreenInfo) {
                             guardConfig.applyLockScreenInfo(remote.lockScreenInfo)
                         }

@@ -20,6 +20,7 @@ data class RemoteSyncConfig(
     val historyRetentionDays: Int = 30,
     val showIcon: Boolean = true,
     val allowUninstall: Boolean = false,
+    val allowDeviceAppUninstall: Boolean = true,
     val lockScreenInfo: String = DEFAULT_LOCK_SCREEN_INFO,
     val forceLocateSeq: Int = 0,
     val locateCompletedSeq: Int = -1,
@@ -94,6 +95,10 @@ class GuardConfig(private val context: Context) {
         get() = prefs.getBoolean("allow_uninstall", false)
         set(value) = prefs.edit().putBoolean("allow_uninstall", value).apply()
 
+    var allowDeviceAppUninstall: Boolean
+        get() = prefs.getBoolean("allow_device_app_uninstall", true)
+        private set(value) = prefs.edit().putBoolean("allow_device_app_uninstall", value).apply()
+
     var lockScreenInfo: String
         get() = prefs.getString("lock_screen_info", null)?.takeUnless { it.isBlank() } ?: DEFAULT_LOCK_SCREEN_INFO
         private set(value) = prefs.edit().putString("lock_screen_info", value).apply()
@@ -139,9 +144,11 @@ class GuardConfig(private val context: Context) {
             }
         }
 
-        // 2. 防止从应用管理页被强行停止或清除数据（保护后台常驻）
+        // 清除旧版本设置的全局应用管理限制，恢复其他应用的卸载入口。
         runCatching {
-            dpm.addUserRestriction(adminComponent, UserManager.DISALLOW_APPS_CONTROL)
+            dpm.clearUserRestriction(adminComponent, UserManager.DISALLOW_APPS_CONTROL)
+        }.onFailure {
+            android.util.Log.w("GuardConfig", "清除旧版应用管理限制失败", it)
         }
 
         // 3. 加入锁定任务白名单并应用卸载限制与锁屏提示文案
@@ -149,7 +156,22 @@ class GuardConfig(private val context: Context) {
             dpm.setLockTaskPackages(adminComponent, arrayOf(context.packageName))
         }
         applyUninstallPolicy(allowUninstall)
+        applyDeviceAppUninstallPolicy(allowDeviceAppUninstall)
         applyLockScreenInfo(lockScreenInfo)
+    }
+
+    fun applyDeviceAppUninstallPolicy(allow: Boolean) {
+        if (isDeviceOwner() && runCatching {
+                if (allow) {
+                    dpm.clearUserRestriction(adminComponent, UserManager.DISALLOW_UNINSTALL_APPS)
+                } else {
+                    dpm.addUserRestriction(adminComponent, UserManager.DISALLOW_UNINSTALL_APPS)
+                }
+            }.onFailure {
+                android.util.Log.w("GuardConfig", "应用设备卸载策略失败", it)
+            }.isFailure
+        ) return
+        allowDeviceAppUninstall = allow
     }
 
     fun applyUninstallPolicy(allow: Boolean) {
@@ -193,6 +215,7 @@ class GuardConfig(private val context: Context) {
             if (isDeviceOwner()) {
                 runCatching { dpm.setUninstallBlocked(adminComponent, context.packageName, false) }
                 runCatching { dpm.clearUserRestriction(adminComponent, UserManager.DISALLOW_APPS_CONTROL) }
+                runCatching { dpm.clearUserRestriction(adminComponent, UserManager.DISALLOW_UNINSTALL_APPS) }
                 runCatching { dpm.setDeviceOwnerLockScreenInfo(adminComponent, null) }
                 dpm.clearDeviceOwnerApp(context.packageName)
             }
