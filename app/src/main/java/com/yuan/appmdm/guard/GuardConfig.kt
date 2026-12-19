@@ -192,6 +192,7 @@ class GuardConfig(private val context: Context) {
     }
 
     fun applyLauncherIconVisibility(visible: Boolean) {
+        if (!visible && AppManagement.needsRecoveryAccess(context)) return
         showIcon = visible
         val aliasName = ComponentName(context, "${context.packageName}.LauncherAlias")
         val targetState = if (visible) {

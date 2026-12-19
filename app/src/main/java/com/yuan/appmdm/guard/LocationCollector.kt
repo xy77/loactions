@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -45,6 +46,7 @@ data class CollectedLocation(
 )
 
 class LocationCollector(private val context: Context) {
+    private val health = SyncHealth(context)
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -144,13 +146,25 @@ class LocationCollector(private val context: Context) {
     private fun fixAgeMs(elapsedRealtimeNanos: Long): Long =
         ((SystemClock.elapsedRealtimeNanos() - elapsedRealtimeNanos) / 1_000_000L).coerceAtLeast(0)
 
-    suspend fun postDevice(config: GuardConfig, action: String, payload: JSONObject): JSONObject? {
-        val url = config.apiUrl.toHttpUrlOrNull()?.newBuilder()?.setQueryParameter("action", action)?.build()
-            ?: return null
-        if (config.deviceSecret.isBlank() || (action == "device_screen" && !url.isHttps)) return null
+    suspend fun postDevice(config: GuardConfig, action: String, payload: JSONObject,
+                           onTransientError: () -> Unit = {}): JSONObject? {
+        val heartbeat = action == "device_sync"
+        fun fail(reason: String, transient: Boolean = false): JSONObject? {
+            if (transient) onTransientError()
+            if (heartbeat) health.failure(reason)
+            return null
+        }
+        val base = config.apiUrl.toHttpUrlOrNull() ?: return fail("接口地址无效")
+        val builder = base.newBuilder().setQueryParameter("action", action)
+        if (action == "device_apps") {
+            if (!base.isHttps) return null
+            payload.put("action", action)
+        }
+        if (config.deviceSecret.isBlank() || (action == "device_screen" && !base.isHttps))
+            return fail("请检查密钥或 HTTPS 地址")
         payload.put("device_id", config.deviceId)
         val request = Request.Builder()
-            .url(url)
+            .url(builder.build())
             .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
             .addHeader("X-Device-Secret", config.deviceSecret)
             .build()
@@ -159,19 +173,28 @@ class LocationCollector(private val context: Context) {
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
-                    continuation.resume(null)
+                    if (continuation.isActive) continuation.resume(fail("网络 · " + e.javaClass.simpleName, e !is javax.net.ssl.SSLException))
                 }
 
                 override fun onResponse(call: Call, response: Response) {
-                    val result = runCatching {
+                    val result = try {
                         response.use {
-                            if (!it.isSuccessful) return@use null
+                            if (!continuation.isActive) return
+                            if (!it.isSuccessful) return@use fail("HTTP ${it.code}", it.code in 500..599)
                             val root = JSONObject(it.body?.string().orEmpty())
+                            val status = root.optInt("statusCode", it.code)
+                            if (status !in 200..299) return@use fail("云函数 HTTP $status", status in 500..599)
                             val json = if (root.has("statusCode")) JSONObject(root.getString("body")) else root
-                            json.takeIf { it.optBoolean("ok") }
+                            when {
+                                !json.optBoolean("ok") -> fail("服务拒绝请求")
+                                heartbeat && json.optJSONObject("data") == null -> fail("缺少心跳配置")
+                                else -> json
+                            }
                         }
-                    }.getOrNull()
-                    continuation.resume(result)
+                    } catch (e: Exception) {
+                        fail("读取响应 · " + e.javaClass.simpleName)
+                    }
+                    if (continuation.isActive) continuation.resume(result)
                 }
             })
         }
@@ -179,14 +202,27 @@ class LocationCollector(private val context: Context) {
 
     suspend fun syncConfig(config: GuardConfig): RemoteSyncConfig? {
         val battery = readBattery()
-        val d = postDevice(config, "device_sync", JSONObject().apply {
+        val payload = JSONObject().apply {
             put("device_name", config.deviceName)
             put("protocol_version", 2)
             put("app_version_code", BuildConfig.VERSION_CODE)
             put("app_version_name", BuildConfig.VERSION_NAME)
             put("battery", battery.level)
             put("is_charging", battery.isCharging)
-        })?.optJSONObject("data") ?: return null
+        }
+        health.attempt()
+        var transient = false
+        var response = postDevice(config, "device_sync", payload) { transient = true }
+        // Only retry a transient failure once while the console is visible.
+        if (response == null && transient && SyncHealth.dashboardVisible) {
+            delay(2000)
+            if (SyncHealth.dashboardVisible) {
+                health.attempt()
+                response = postDevice(config, "device_sync", payload)
+            }
+        }
+        val d = response?.optJSONObject("data") ?: return null
+        health.success(config.pollIntervalSec)
         return RemoteSyncConfig(
             pollIntervalSec = d.optInt("poll_interval_sec", config.pollIntervalSec).coerceIn(5, 3600),
             reportIntervalMin = d.optInt("report_interval_min", config.reportIntervalMin).coerceIn(1, 1440),

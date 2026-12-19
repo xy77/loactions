@@ -58,17 +58,31 @@ class TrackerService : Service() {
         collector = LocationCollector(this)
         silentUpdater = SilentUpdater(this)
         createNotificationChannel()
-        startForeground(NOTIFICATION_ID, buildNotification())
+        try {
+            startForeground(NOTIFICATION_ID, buildNotification())
+        } catch (e: RuntimeException) {
+            SyncHealth(this).serviceError(e)
+            stopSelf()
+            return
+        }
         ContextCompat.registerReceiver(
             this, unlockReceiver, IntentFilter(Intent.ACTION_USER_UNLOCKED), ContextCompat.RECEIVER_NOT_EXPORTED
         )
-        guardConfig.applyDeviceOwnerPolicies()
+        started = true
+        try {
+            guardConfig.applyDeviceOwnerPolicies()
+        } catch (e: RuntimeException) {
+            SyncHealth(this).serviceError(e)
+        }
         scheduleWatchdogAlarm()
         startHeartbeatLoop()
         serviceScope.launch { pollLocateCommands() }
     }
 
+    private var started = false
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!started) return START_NOT_STICKY
         if (intent?.getBooleanExtra("inventory", false) == true) refreshInventory = true
         if (intent?.getBooleanExtra("wake", false) == true || refreshInventory) {
             heartbeatWake.trySend(Unit)
@@ -86,10 +100,11 @@ class TrackerService : Service() {
     }
 
     override fun onDestroy() {
-        scheduleWatchdogAlarm()
+        if (started) scheduleWatchdogAlarm()
+        SyncHealth.running = false
         loopJob?.cancel()
         serviceScope.cancel()
-        unregisterReceiver(unlockReceiver)
+        if (started) unregisterReceiver(unlockReceiver)
         super.onDestroy()
     }
 
@@ -115,15 +130,18 @@ class TrackerService : Service() {
 
     private fun startHeartbeatLoop() {
         loopJob?.cancel()
+        val health = SyncHealth(this)
+        SyncHealth.running = true
         loopJob = serviceScope.launch {
             while (isActive) {
                 val cycleStarted = SystemClock.elapsedRealtime()
                 var retryLocate = false
                 var reported = false
-                val power = getSystemService(PowerManager::class.java)
-                val wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:heartbeat")
-                wakeLock.acquire(85_000L)
+                var wakeLock: PowerManager.WakeLock? = null
                 try {
+                    val power = getSystemService(PowerManager::class.java)
+                    wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:heartbeat")
+                    wakeLock.acquire(85_000L)
                     val remote = collector.syncConfig(guardConfig)
                     if (remote != null) {
                         guardConfig.pollIntervalSec = remote.pollIntervalSec
@@ -189,9 +207,9 @@ class TrackerService : Service() {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    android.util.Log.w("TrackerService", "设备同步失败", e)
+                    health.serviceError(e)
                 } finally {
-                    if (wakeLock.isHeld) runCatching { wakeLock.release() }
+                    wakeLock?.let { lock -> runCatching { if (lock.isHeld) lock.release() } }
                 }
                 val wakeIn = when {
                     retryLocate -> 10_000L
@@ -203,6 +221,8 @@ class TrackerService : Service() {
                 }
                 withTimeoutOrNull(wakeIn) { heartbeatWake.receive() }
             }
+        }.also { job ->
+            job.invokeOnCompletion { if (loopJob === job) SyncHealth.running = false }
         }
     }
 
@@ -250,11 +270,15 @@ class TrackerService : Service() {
                 val snapshot = DeviceInventory(this@TrackerService).snapshot() ?: return@launch
                 if (collector.postDevice(guardConfig, "device_inventory", snapshot) != null) {
                     nextInventoryAt = SystemClock.elapsedRealtime() + 5 * 60_000L
+                    val apps = AppManagement(this@TrackerService)
+                    apps.onInventoryUploaded()
+                    if (apps.enabled && serviceScope.isActive && getSystemService(NotificationManager::class.java).areNotificationsEnabled())
+                        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(apps.pending))
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                android.util.Log.w("TrackerService", "读取应用列表失败", e)
+                android.util.Log.w("TrackerService", "应用列表同步失败 · " + e.javaClass.simpleName)
             }
         }
     }
@@ -264,8 +288,8 @@ class TrackerService : Service() {
             val nm = getSystemService(NotificationManager::class.java)
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "系统同步服务",
-                NotificationManager.IMPORTANCE_MIN
+                "Yuan 定位与设备管理",
+                NotificationManager.IMPORTANCE_LOW
             ).apply {
                 setShowBadge(false)
                 enableLights(false)
@@ -275,12 +299,14 @@ class TrackerService : Service() {
         }
     }
 
-    private fun buildNotification(): Notification {
+    private fun buildNotification(pending: Boolean = false): Notification {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_yuan_launcher)
             .setContentTitle(getString(R.string.app_name))
-            .setContentText("系统后台同步运行中")
-            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setContentText(if (pending) "定位与设备管理运行中，有应用请求待确认" else "定位与设备管理运行中，点按查看同步状态")
+            .setContentIntent(PendingIntent.getActivity(this, 1001, Intent(this, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)
             .setSilent(true)
             .build()
@@ -290,13 +316,19 @@ class TrackerService : Service() {
         private const val CHANNEL_ID = "yuan_guard_sync_channel"
         private const val NOTIFICATION_ID = 1001
 
-        fun start(context: Context, wake: Boolean = false, refreshInventory: Boolean = false) {
+        fun start(context: Context, wake: Boolean = false, refreshInventory: Boolean = false): Boolean {
+            if (!SyncHealth.hasLocation(context)) {
+                SyncHealth(context).failure("缺少定位权限，服务未启动")
+                return false
+            }
             val intent = Intent(context, TrackerService::class.java)
                 .putExtra("wake", wake).putExtra("inventory", refreshInventory)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            return try {
                 ContextCompat.startForegroundService(context, intent)
-            } else {
-                context.startService(intent)
+                true
+            } catch (e: RuntimeException) {
+                SyncHealth(context).serviceError(e)
+                false
             }
         }
     }

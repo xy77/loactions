@@ -2,4 +2,5 @@
 <resources>
     <string name="app_name">Yuan</string>
     <string name="device_admin_desc">用于设备管理策略、防卸载保护与后台位置同步服务。</string>
+    <string name="app_management_status">Yuan 已禁用 %1$d 个应用 · %2$s</string>
 </resources>

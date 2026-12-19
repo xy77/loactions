@@ -397,8 +397,36 @@
     .inventory-filter { display: inline-flex; align-items: center; gap: 7px; margin-top: 10px; font-size: 13px; cursor: pointer; }
     .inventory-filter input { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
     .inventory-filter input:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-    .inventory-list { max-height: 30vh; overflow: auto; margin: 8px 0 0; padding: 0; list-style: none; }
-    .inventory-list li { padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; font-size: 13px; }
+    #inventoryModal .modal-box { max-width: 680px; display: flex; flex-direction: column; max-height: min(90dvh, 850px); }
+    #inventoryModal .modal-box > :not(.inventory-list) { flex-shrink: 0; }
+    #inventoryDevice { font-size: 14px; overflow-wrap: anywhere; }
+    .inventory-note { background: #eff6ff; color: #194d8b; font-size: 13px; padding: 10px 12px; line-height: 1.55; margin-bottom: 12px; border-radius: 10px; }
+    #appResultItems { white-space: pre-wrap; max-height: 110px; overflow-y: auto; overflow-wrap: anywhere; }
+    #appHelp, #inventoryCount { font-size: 12px; color: #526075; }
+    #inventoryModal summary { cursor: pointer; padding: 5px 0; }
+    #inventoryModal input[type=search] { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 16px; }
+    .inventory-tools, .inventory-list li { display: flex; gap: 10px; align-items: center; }
+    .inventory-tools { flex-wrap: wrap; padding: 10px 0; }
+    .inventory-tools .inventory-filter { margin: 0; }
+    #inventoryCount, #pauseApps { margin-left: auto; }
+    .inventory-list { min-height: 112px; overflow: auto; overscroll-behavior: contain; margin: 0; padding: 0; list-style: none; border-block: 1px solid var(--line); }
+    .inventory-list li { padding: 12px 2px; overflow-wrap: anywhere; font-size: 13px; }
+    .inventory-list li + li { border-top: 1px solid var(--line); }
+    .inventory-list .app-info { flex: 1; min-width: 0; line-height: 1.6; }
+    .app-info small { display: block; color: #526075; font-size: 12px; }
+    .app-info strong { font-size: 14px; }
+    .app-info em { color: #b53434; font-style: normal; margin-left: 6px; }
+    .inventory-list input { width: 17px; height: 17px; margin: 0; accent-color: var(--primary); }
+    .inventory-list .btn { min-width: 56px; min-height: 34px; }
+    .inventory-list .app-locked { font-size: 12px; color: #627085; }
+    @media(max-width: 490px) {
+      #inventoryModal { padding: 8px; }
+      #inventoryModal .modal-box { padding: 14px; max-height: 95dvh; }
+      .inventory-tools { gap: 8px; }
+      .inventory-actions .btn { padding-inline: 8px; }
+      .inventory-actions .inventory-filter { flex: 1 0 100%; }
+      #pauseApps, #resumeApps { flex: 1; }
+    }
     .detail-text { color: var(--sub); font-size: 13px; margin: 6px 0 10px; }
     #fenceAlert { z-index: 70; }
   </style>
@@ -423,7 +451,8 @@
           <summary class="btn btn-secondary">管理</summary>
           <div class="dropdown-panel" role="group" aria-label="管理">
             <button id="btnOpenAdmin" class="btn dropdown-item" type="button">设备设置</button>
-            <button id="btnOpenUpdate" class="btn dropdown-item" type="button">静默更新发布</button>
+            <button id="btnOpenUpdate" class="btn dropdown-item" type="button">更新应用</button>
+            <button id="btnOpenInventory" class="btn dropdown-item" type="button">设备应用列表</button>
             <button id="btnOpenEnvironment" class="btn dropdown-item" type="button">本机设置与密钥</button>
             <button id="btnOpenLocateLog" class="btn dropdown-item" type="button">日志</button>
             <hr />
@@ -571,7 +600,7 @@
   <div id="updateModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="updateTitle">
     <div class="modal-box">
       <div class="modal-header">
-        <div id="updateTitle" class="modal-title">静默更新发布</div>
+        <div id="updateTitle" class="modal-title">更新应用</div>
         <button id="btnCloseUpdate" class="btn btn-ghost" type="button">关闭</button>
       </div>
       <p id="updateDeviceName" class="detail-text"></p>
@@ -595,7 +624,7 @@
           <label class="form-label" for="inpUpdateNote">更新说明</label>
           <input id="inpUpdateNote" type="text" placeholder="可选" />
         </div>
-        <button id="btnPublishUpdate" class="btn btn-primary" type="submit" style="width:100%;">发布静默更新配置</button>
+        <button id="btnPublishUpdate" class="btn btn-primary" type="submit" style="width:100%;">发布更新配置</button>
       </form>
     </div>
   </div>
@@ -637,6 +666,46 @@
     </div>
   </div>
 
+  <div id="inventoryModal" class="modal-backdrop" role="dialog" aria-labelledby="inventoryTitle" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div class="modal-title" id="inventoryTitle">设备应用列表</div>
+        <div>
+          <button class="btn btn-secondary" id="btnRefreshInventory" type="button">刷新</button>
+          <button class="btn btn-ghost" id="btnCloseInventory" type="button">关闭</button>
+        </div>
+      </div>
+      <strong id="inventoryDevice"></strong>
+      <p id="inventoryStatus" class="detail-text" aria-live="polite"></p>
+      <div class="inventory-note">
+        <span id="appRequestStatus" role="status"></span>
+        <button class="btn btn-ghost" id="cancelApps" hidden type="button">撤销请求</button>
+        <details id="appResult" hidden>
+          <summary>查看请求明细</summary>
+          <div id="appResultItems"></div>
+        </details>
+      </div>
+      <input id="appFilter" type="search" placeholder="搜索应用名称或包名" aria-label="搜索应用" />
+      <div class="inventory-tools">
+        <label class="inventory-filter"><input id="filterSystemApps" type="checkbox" />过滤系统应用</label>
+        <label class="inventory-filter"><input id="filterPaused" type="checkbox" />只看已禁用</label>
+        <span id="inventoryCount"></span>
+      </div>
+      <ul id="appList" class="inventory-list" aria-label="应用及今日前台用时"></ul>
+      <div class="inventory-tools inventory-actions">
+        <label class="inventory-filter"><input id="selectApps" type="checkbox" />全选可操作项</label>
+        <button class="btn btn-danger" id="pauseApps" type="button" disabled>批量禁用</button>
+        <button class="btn btn-secondary" id="resumeApps" type="button" disabled>批量恢复</button>
+      </div>
+      <details id="appHelp">
+        <summary>使用说明与设备绑定</summary>
+        <p>仅管理已开启应用管理的 Device Owner 设备。系统应用、桌面、输入法等受保护。禁用会暂停启动和通知，保留应用数据。每次最多选 100 项，需在设备端打开 Yuan 查看并确认。可在设备端离线恢复。</p>
+        <p id="profileTime"></p>
+        <button class="btn btn-ghost" id="unbindApps" type="button" hidden>重置应用管理绑定</button>
+      </details>
+    </div>
+  </div>
+
   <div id="detailsModal" class="modal-backdrop" role="dialog" aria-labelledby="detailsTitle" aria-modal="true">
     <div class="modal-box">
       <div class="modal-header">
@@ -644,13 +713,7 @@
         <button id="btnCloseDetails" class="btn btn-ghost" type="button">关闭</button>
       </div>
       <p id="detailsBattery" class="detail-text"></p>
-      <div class="section-card">
-        <div class="section-title">应用清单与今日前台用时</div>
-        <p id="inventoryStatus" class="detail-text"></p>
-        <input id="appFilter" type="search" placeholder="搜索应用名称或包名" aria-label="搜索应用" />
-        <label class="inventory-filter"><input id="filterSystemApps" type="checkbox" />过滤系统应用</label>
-        <ul id="appList" class="inventory-list"></ul>
-      </div>
+      <p id="syncStatus" class="detail-text"></p>
       <div class="section-card">
         <div class="section-title">屏幕共享</div>
         <p id="screenStatus" class="detail-text">授权后每 20 秒更新一张截图。</p>
@@ -782,6 +845,7 @@
 
     function endSession(message) {
       closeDeviceDetails();
+      closeInventory(false);
       setToken("");
       ++state.dashboardRequest;
       state.config = null;
@@ -815,6 +879,7 @@
     async function apiRequest(action, { query = {}, body = {} } = {}) {
       const env = getEnvConfig();
       const urlObj = new URL(env.apiUrl);
+      if (action === "admin_apps" && urlObj.protocol !== "https:") throw new Error("应用管理需要 HTTPS");
       urlObj.searchParams.set("action", action);
       Object.entries(query).forEach(([k, v]) => {
         if (v !== undefined && v !== null) urlObj.searchParams.set(k, String(v));
@@ -1157,6 +1222,7 @@
       }
       const currentDevice = state.devices.find(device => device.device_id === data.current_device_id);
       state.selectedDeviceId = currentDevice?.device_id || "";
+      if (inventoryView && state.selectedDeviceId !== inventoryView.deviceId) closeInventory(false);
       if (state.selectedDeviceId) {
         localStorage.setItem(STORAGE_KEYS.selectedDeviceId, state.selectedDeviceId);
       } else {
@@ -1334,6 +1400,7 @@
       closeDropdown(ui("deviceMenu"), true);
       if (deviceId === state.selectedDeviceId) return;
       closeDeviceDetails();
+      closeInventory(false);
       closeFenceEditor();
       state.selectedDeviceId = deviceId;
       renderDeviceSelector(state.devices, deviceId);
@@ -1530,7 +1597,7 @@
             update_note: document.getElementById("inpUpdateNote").value.trim()
           }
         });
-        showToast("静默更新配置已发布");
+        showToast("更新配置已发布");
       } catch (err) {
         if (err.message !== "UNAUTHORIZED") showToast(err.message);
       } finally {
@@ -1626,6 +1693,7 @@
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape") {
         if (ui("passwordModal").classList.contains("show")) closePasswordModal();
+        else if (inventoryView) closeInventory();
         else if (locateLogView) closeLocateLog();
         else if (ui("updateModal").classList.contains("show")) closeUpdateModal();
         else if (ui("adminModal").classList.contains("show")) closeAdminModal();
@@ -1690,6 +1758,10 @@
       const battery = status?.battery ?? latest?.battery;
       const charging = status?.battery != null ? status.is_charging : latest?.is_charging;
       const batteryText = battery == null ? "电量 · 暂无数据" : `电量 · ${battery}%${charging ? " · 充电中" : ""}`;
+      const device = state.devices.find(d => d.device_id === state.selectedDeviceId);
+      const period = Number(device?.poll_interval_sec || 30);
+      ui("syncStatus").textContent = (status?.last_heartbeat_at ? "最近心跳 " + formatTime(status.last_heartbeat_at) + " · " : "") + "最近通信 " + (device?.last_seen_at ? formatTime(device.last_seen_at) : "暂无") +
+        " · 心跳间隔 " + durationText(period * 1000) + " · 超过 " + durationText(Math.max(120, period * 3) * 1000) + " 无通信判为离线";
       ui("pillBattery").textContent = batteryText;
       ui("detailsBattery").textContent = battery == null ? batteryText
         : `${batteryText} · 更新于 ${formatTime(status?.battery_at || latest?.timestamp)}`;
@@ -1779,45 +1851,248 @@
       return `${seconds} 秒`;
     }
 
+    let inventoryView = null;
+
+    function closeInventory(restore = true) {
+      const view = inventoryView;
+      if (!view) return;
+      clearTimeout(view.timer);
+      inventoryView = null;
+      ui("inventoryModal").classList.remove("show");
+      ui("appList").replaceChildren();
+      ui("appResultItems").textContent = "";
+      if (restore) ui("adminMenu").querySelector("summary").focus();
+    }
+
+    function updateAppSelection(view) {
+      const pair = [[], []];
+      for (const name of view.selection) pair[Number(view.paused.has(name))].push(name);
+      const all = ui("selectApps");
+      all.checked = view.selection.size > 0 && view.selection.size === Math.min(view.selectable.length, 100);
+      all.indeterminate = view.selection.size > 0 && !all.checked;
+      all.disabled = !view.selectable.length;
+      for (const [i, id] of ["pauseApps", "resumeApps"].entries()) {
+        const n = pair[i].length;
+        ui(id).disabled = !n || view.saving;
+        ui(id).textContent = (i ? "批量恢复" : "批量禁用") + (n ? '（' + n + '）' : "");
+      }
+      return pair;
+    }
+
     function renderInventory() {
-      const inventory = details?.inventory;
+      const view = inventoryView;
+      if (!view) return;
+      const {inventory, profile, task, selection} = view;
+      const apps = inventory?.apps || [];
+      const busy = ["running", "pending"].includes(task?.state);
+      const stale = profile && (Date.now() + state.serverOffsetMs - profile.at > 86400000);
+      const allowed = new Set(profile?.available || []);
+      view.paused = new Set(profile?.paused || []);
+      view.selectable = [];
+      const canEdit = profile && !stale && !busy && !view.saving && !view.error;
+      const device = state.devices.find(d => d.device_id === view.deviceId);
+      ui("inventoryDevice").textContent = view.name + (isOnline(device) ? " · 在线" : " · 离线（上次记录）");
+      ui("inventoryStatus").textContent = view.inventoryError || (inventory
+        ? [apps.length + " 个应用", "清单 " + formatTime(inventory.reported_at),
+          inventory.usage_allowed ? "前台用时自 " + formatTime(inventory.usage_since || inventory.reported_at) : "请在设备端开启使用情况访问权限"].join(" · ")
+        : view.loaded ? "等待受管设备上报清单" : "正在读取应用清单…");
+      ui("profileTime").textContent = profile ? "应用状态更新于 " + formatTime(profile.at) : "";
+      ui("unbindApps").hidden = !profile || busy || view.saving;
+      ui("cancelApps").hidden = task?.state !== "pending";
+      ui("cancelApps").disabled = view.saving;
+      ui("appResult").hidden = !task;
+      let message = !view.loaded ? "正在读取管理状态…" : !profile
+        ? "请在设备端升级到 v1.1.5 或以上，打开 Yuan，点「查看应用管理请求」开启管理。"
+        : stale ? "管理状态已超过 24 小时，请在设备端重新查看应用管理请求。" : "禁用会暂停应用并保留数据，需在设备上确认。";
+      if (task) {
+        const label = task.suspend ? "禁用" : "恢复";
+        const failed = new Set(task.failed || []);
+        const names = new Map(apps.map(a => [a.package_name, a.label]));
+        const stateText = {
+          pending: "待设备确认，请在 Yuan 点「查看应用管理请求」，有效至 " + formatTime(task.expires),
+          running: "设备正在执行", unknown: "回执超时，请核对设备状态", expired: "未确认，已过期",
+          declined: "设备已拒绝", cancelled: "已撤销",
+          done: "成功 " + (task.packages.length - failed.size) + " 项，失败 " + failed.size + " 项"
+        }[task.state];
+        const result = label + " " + task.packages.length + " 项 · " + stateText;
+        message = busy || !stale ? result : result + "。 " + message;
+        ui("appResultItems").textContent = task.packages.map(p =>
+          (task.state === "done" ? (failed.has(p) ? "失败 · " : "成功 · ") : "") +
+          (names.get(p) || "") + " (" + p + ")").join("\n");
+      }
+      ui("appRequestStatus").textContent = view.error || message;
       const filter = ui("appFilter").value.trim().toLowerCase();
       const hideSystem = ui("filterSystemApps").checked;
+      const pausedOnly = ui("filterPaused").checked;
       const rows = document.createDocumentFragment();
-      for (const app of inventory?.apps || []) {
-        if (hideSystem && app.system) continue;
-        if (!`${app.label} ${app.package_name}`.toLowerCase().includes(filter)) continue;
+      const list = ui("appList");
+      const scroll = list.scrollTop;
+      const focused = list.contains(document.activeElement) ? document.activeElement : null;
+      let nextFocus;
+      for (const app of apps) {
+        const name = app.package_name;
+        const paused = view.paused.has(name);
+        if ((hideSystem && app.system) || (pausedOnly && !paused)) continue;
+        if (!(app.label + " " + name).toLowerCase().includes(filter)) continue;
         const row = document.createElement("li");
-        const label = document.createElement("strong");
-        label.textContent = `${app.label}${inventory.usage_allowed ? ` · ${durationText(app.foreground_ms)}` : ""}`;
-        const description = document.createElement("div");
-        description.textContent = [app.package_name, app.version_name, app.system ? "系统应用" : ""].filter(Boolean).join(" · ");
-        row.append(label, description);
-        rows.appendChild(row);
+        const editable = canEdit && !app.system && (allowed.has(name) || paused);
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.dataset.name = name;
+        box.setAttribute("aria-label", "选择 " + app.label);
+        box.disabled = !editable;
+        if (editable) view.selectable.push(name);
+        box.checked = Boolean(editable && selection.has(name));
+        box.addEventListener("change", () => {
+          if (box.checked && selection.size >= 100) {
+            box.checked = false;
+            showToast("每次最多选择 100 项");
+          } else if (box.checked) selection.add(name);
+          else selection.delete(name);
+          updateAppSelection(view);
+        });
+        const info = document.createElement("div");
+        info.className = "app-info";
+        const title = document.createElement("strong");
+        title.textContent = app.label;
+        const description = document.createElement("small");
+        description.textContent = [name, app.version_name, app.system ? "系统应用" : ""].filter(Boolean).join(" · ");
+        info.append(title);
+        if (paused) {
+          const badge = document.createElement("em");
+          badge.textContent = "已禁用";
+          info.append(badge);
+        }
+        info.append(description);
+        if (inventory.usage_allowed) {
+          const time = document.createElement("small");
+          time.textContent = "前台用时 " + durationText(app.foreground_ms);
+          info.append(time);
+        }
+        const action = document.createElement(editable ? "button" : "span");
+        action.dataset.name = name;
+        if (editable) {
+          action.type = "button";
+          action.className = "btn " + (paused ? "btn-secondary" : "btn-danger");
+          action.textContent = paused ? "恢复" : "禁用";
+          action.setAttribute("aria-label", action.textContent + " " + app.label);
+          action.addEventListener("click", () => sendApps(view, [name], !paused));
+        } else {
+          action.className = "app-locked";
+          action.textContent = app.system ? "系统保护" : busy && task.packages.includes(name)
+            ? "处理中" : canEdit ? "不可管理" : "只读";
+        }
+        if (focused?.dataset.name === name) nextFocus = focused.tagName === "INPUT" ? box : action;
+        row.append(box, info, action);
+        rows.append(row);
       }
-      ui("appList").replaceChildren(rows);
-      if (inventory && !ui("appList").childElementCount) {
+      const shown = rows.childElementCount;
+      ui("inventoryCount").textContent = shown + " 项";
+      if (!shown && inventory) {
         const empty = document.createElement("li");
         empty.textContent = "没有符合条件的应用";
-        ui("appList").append(empty);
+        rows.append(empty);
       }
+      list.replaceChildren(rows);
+      list.scrollTop = scroll;
+      nextFocus?.focus({preventScroll:true});
+      const visible = new Set(view.selectable);
+      for (const name of selection) if (!visible.has(name)) selection.delete(name);
+      updateAppSelection(view);
     }
 
     async function refreshInventory(view) {
+      if (!view || inventoryView !== view || view.saving) return;
+      clearTimeout(view.timer);
+      const request = ++view.request;
+      ui("btnRefreshInventory").disabled = true;
+      const body = { device_id: view.deviceId };
+      const [inventory, control] = await Promise.allSettled([
+        apiRequest("admin_inventory", {body}), apiRequest("admin_apps", {body:{...body, op:"read"}})
+      ]);
+      if (inventoryView !== view || request !== view.request) return;
+      view.loaded = true;
+      view.inventory = inventory.value || null;
+      view.inventoryError = inventory.reason?.message;
+      view.error = !control.value ? "应用管理服务不可用，清单仅供查看。请检查 App-MDM-api 版本和网络。" : "";
+      view.profile = control.value?.profile;
+      view.task = control.value?.task;
+      if (control.value?.server_time) state.serverOffsetMs = control.value.server_time - Date.now();
+      ui("btnRefreshInventory").disabled = false;
+      renderInventory();
+      view.timer = setTimeout(() => refreshInventory(view),
+        ["pending","running"].includes(view.task?.state) ? 5000 : 20000);
+    }
+
+    async function writeApps(view, body, question) {
+      if (!view || view !== inventoryView || view.saving || view.deviceId !== state.selectedDeviceId ||
+          !window.confirm(view.name + " · " + view.deviceId + "\n" + question)) return;
+      view.saving = true;
+      ++view.request;
+      clearTimeout(view.timer);
+      ui("btnRefreshInventory").disabled = true;
+      renderInventory();
       try {
-        const inventory = await apiRequest("admin_inventory", { body: { device_id: view.deviceId } });
-        if (details !== view) return;
-        view.inventory = inventory;
-        ui("inventoryStatus").textContent = !inventory ? "等待设备上报应用清单，请确认设备已升级并启用 Device Owner。"
-          : `${inventory.apps.length} 个应用 · ${formatTime(inventory.reported_at)}${inventory.usage_allowed
-            ? "" : " · 请在设备端开启使用情况访问权限"}`;
-        renderInventory();
+        await apiRequest("admin_apps", {body:{device_id:view.deviceId, ...body}});
+        if (inventoryView === view) showToast(body.op === "create" ? "已发送，等待设备确认" : "操作已完成");
       } catch (err) {
-        if (details === view) ui("inventoryStatus").textContent = err.message;
+        if (inventoryView === view) showToast(err.message);
       } finally {
-        if (details === view) view.inventoryTimer = setTimeout(() => refreshInventory(view), 20_000);
+        view.saving = false;
+        await refreshInventory(view);
       }
     }
+
+    function sendApps(view, packages, suspend) {
+      if (!packages.length || !view.profile) return;
+      const labels = new Map(view.inventory.apps.map(a => [a.package_name, a.label]));
+      const summary = packages.slice(0, 6).map(p => labels.get(p) + " (" + p + ")").join("\n");
+      writeApps(view, {op:"create", profile_id:view.profile.id, packages, suspend},
+        "请求" + (suspend ? "禁用" : "恢复") + " " + packages.length + " 个应用？\n" +
+        summary + (packages.length > 6 ? "\n…" : "") + "\n需在设备上确认，30 分钟后过期。");
+    }
+
+    ui("btnOpenInventory").addEventListener("click", () => {
+      closeDropdown(ui("adminMenu"));
+      const deviceId = selectedDevice();
+      if (!deviceId) return;
+      closeInventory(false);
+      const device = state.devices.find(d => d.device_id === deviceId);
+      inventoryView = {deviceId, name: device ? formatDeviceModelLabel(device) : deviceId,
+        selection:new Set(), request:0};
+      ui("appFilter").value = "";
+      ui("filterPaused").checked = false;
+      ui("appResult").open = ui("appHelp").open = false;
+      ui("inventoryModal").classList.add("show");
+      ui("inventoryModal").querySelector(".modal-box").scrollTop = 0;
+      renderInventory();
+      ui("btnCloseInventory").focus();
+      refreshInventory(inventoryView);
+    });
+    ui("btnRefreshInventory").addEventListener("click", () => refreshInventory(inventoryView));
+    ui("btnCloseInventory").addEventListener("click", () => closeInventory());
+    for (const id of ["appFilter","filterSystemApps","filterPaused"]) ui(id).addEventListener("input", () => {
+      if (!inventoryView) return;
+      inventoryView.selection.clear();
+      ui("appList").scrollTop = 0;
+      renderInventory();
+    });
+    ui("selectApps").addEventListener("change", () => {
+      const v = inventoryView;
+      if (v.selection.size === Math.min(v.selectable.length, 100)) v.selection.clear();
+      else {
+        v.selection.clear();
+        if (v.selectable.length > 100) showToast("已选前 100 项，可搜索缩小范围");
+        for (const name of v.selectable.slice(0,100)) v.selection.add(name);
+      }
+      renderInventory();
+    });
+    ui("pauseApps").addEventListener("click", () => sendApps(inventoryView, updateAppSelection(inventoryView)[0], true));
+    ui("resumeApps").addEventListener("click", () => sendApps(inventoryView, updateAppSelection(inventoryView)[1], false));
+    ui("cancelApps").addEventListener("click", () => writeApps(inventoryView, {op:"cancel", id:inventoryView.task.id}, "撤销待确认请求？"));
+    ui("unbindApps").addEventListener("click", () => writeApps(inventoryView, {op:"unbind", profile_id:inventoryView.profile.id},
+      "仅在设备重装后绑定异常时使用。将清除云端应用管理状态和最近请求，无法恢复本机被禁用的应用。确认重置？"));
+    window.addEventListener("pagehide", () => closeInventory(false));
 
     function clearFrame() {
       ui("screenFrame").hidden = true;
@@ -1846,7 +2121,6 @@
     function closeDeviceDetails() {
       const view = details;
       details = null;
-      if (view) clearTimeout(view.inventoryTimer);
       stopScreen(view);
       clearFrame();
       ui("detailsModal").classList.remove("show");
@@ -1955,17 +2229,11 @@
       const device = state.devices.find(item => item.device_id === deviceId);
       details = { deviceId };
       ui("detailsTitle").textContent = device ? formatDeviceModelLabel(device) : "设备详情";
-      ui("inventoryStatus").textContent = "正在读取应用清单…";
-      ui("appFilter").value = "";
-      renderInventory();
       renderBattery();
       resetScreenControls(SCREEN_IDLE_MESSAGE);
       ui("detailsModal").classList.add("show");
-      refreshInventory(details);
     });
     ui("btnCloseDetails").addEventListener("click", closeDeviceDetails);
-    ui("appFilter").addEventListener("input", renderInventory);
-    ui("filterSystemApps").addEventListener("change", renderInventory);
     ui("btnStartScreen").addEventListener("click", async () => {
       if (!details || details.screenId) return;
       const view = details;

@@ -27,6 +27,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -36,6 +39,13 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var guardConfig: GuardConfig
     private lateinit var tvStatus: TextView
+    private lateinit var diagnostics: TextView
+    private lateinit var appStatus: TextView
+    private lateinit var reviewButton: Button
+    private lateinit var restoreButton: Button
+    private val management by lazy { AppManagement(applicationContext) }
+    private val health by lazy { SyncHealth(applicationContext) }
+    private var statusJob: Job? = null
     private lateinit var tvVersion: TextView
     private lateinit var tapHint: TextView
     private var tapHintJob: Job? = null
@@ -92,14 +102,18 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        if (!intent.hasExtra(ScreenShareService.EXTRA_REQUEST_ID)) requestBasicRuntimePermissionsIfNeeded()
-        runCatching {
-            if (guardConfig.isDeviceOwner()) {
-                guardConfig.applyDeviceOwnerPolicies()
-            }
-            TrackerService.start(this)
+        if (guardConfig.isDeviceOwner()) {
+            try { guardConfig.applyDeviceOwnerPolicies() }
+            catch (e: RuntimeException) { health.serviceError(e) }
         }
+        if (!intent.hasExtra(ScreenShareService.EXTRA_REQUEST_ID)) requestBasicRuntimePermissionsIfNeeded()
         refreshStatusText()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 2001 && SyncHealth.hasLocation(this) && !SyncHealth.running)
+            TrackerService.start(this)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -109,8 +123,26 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        SyncHealth.dashboardVisible = true
         refreshStatusText()
-        if (guardConfig.isDeviceOwner()) runCatching { TrackerService.start(this, refreshInventory = true) }
+        if (SyncHealth.hasLocation(this) && (guardConfig.isDeviceOwner() || !SyncHealth.running))
+            TrackerService.start(this, refreshInventory = guardConfig.isDeviceOwner())
+        statusJob?.cancel()
+        statusJob = lifecycleScope.launch {
+            val exit = withContext(Dispatchers.IO) { health.previousExit() }
+            while (true) {
+                diagnostics.text = listOf(health.summary(), exit).joinToString("\n")
+                val hint = if (management.pending) "有待确认请求" else if (management.enabled) "已开启应用管理" else "未开启应用管理"
+                appStatus.text = getString(R.string.app_management_status, management.managedCount, hint)
+                delay(3000)
+            }
+        }
+    }
+
+    override fun onPause() {
+        SyncHealth.dashboardVisible = false
+        statusJob?.cancel()
+        super.onPause()
     }
 
     override fun onPostResume() {
@@ -178,6 +210,7 @@ class MainActivity : AppCompatActivity() {
 
         etDeviceSecret = EditText(this).apply {
             hint = "Device Secret (32位)"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             setText(guardConfig.deviceSecret)
             textSize = 14f
         }
@@ -190,9 +223,9 @@ class MainActivity : AppCompatActivity() {
                 if (guardConfig.isDeviceOwner()) {
                     guardConfig.applyDeviceOwnerPolicies()
                 }
-                TrackerService.start(this@MainActivity)
+                val started = TrackerService.start(this@MainActivity, wake = true)
                 refreshStatusText()
-                Toast.makeText(this@MainActivity, "配置已保存", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, if (started) "已保存，正在同步" else "已保存，请检查同步诊断", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -217,6 +250,10 @@ class MainActivity : AppCompatActivity() {
         val btnToggleIcon = Button(this).apply {
             text = "切换桌面图标显隐"
             setOnClickListener {
+                if (guardConfig.showIcon && (management.enabled || management.managedCount > 0)) {
+                    showAppResult("请先恢复全部应用并停止应用管理，以保留恢复入口")
+                    return@setOnClickListener
+                }
                 val nextVisible = !guardConfig.showIcon
                 guardConfig.applyLauncherIconVisibility(nextVisible)
                 refreshStatusText()
@@ -238,6 +275,46 @@ class MainActivity : AppCompatActivity() {
 
         container.addView(title)
         container.addView(tvStatus)
+        fun caption(value: String) = TextView(this).apply {
+            text = value
+            textSize = 14f
+            setTextColor(Color.parseColor("#374151"))
+            setPadding(0, 10, 0, 12)
+        }
+        container.addView(caption("同步诊断 · 仅保存在本机"))
+        diagnostics = caption("正在读取…")
+        container.addView(diagnostics)
+        container.addView(Button(this).apply {
+            text = "重新尝试同步"
+            setOnClickListener {
+                if (!SyncHealth.hasLocation(this@MainActivity)) requestBasicRuntimePermissionsIfNeeded()
+                else TrackerService.start(this@MainActivity, wake = true)
+                refreshStatusText()
+            }
+        })
+        appStatus = caption("")
+        container.addView(appStatus)
+        reviewButton = Button(this).apply {
+            text = "查看应用管理请求"
+            setOnClickListener {
+                if (management.enabled) reviewApps()
+                else AlertDialog.Builder(this@MainActivity).setTitle("开启应用管理？")
+                    .setMessage("向本设备的管理后台同步可管理和已禁用的应用包名。每次禁用或恢复都需要你在本机确认。可随时在本机停止并恢复。")
+                    .setPositiveButton("开启并查看") { _, _ -> reviewApps() }
+                    .setNegativeButton("取消", null).show()
+            }
+        }
+        restoreButton = Button(this).apply {
+            text = "恢复全部应用并停止应用管理"
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity).setTitle("恢复 Yuan 禁用的全部应用？")
+                    .setMessage("本机恢复无需联网。联网后可再次主动开启应用管理。")
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("恢复并停止") { _, _ -> appAction { showAppResult(management.restoreLocally()) } }.show()
+            }
+        }
+        container.addView(reviewButton)
+        container.addView(restoreButton)
         container.addView(TextView(this).apply { text = "云函数地址:"; setPadding(0, 12, 0, 4) })
         container.addView(etApiUrl)
         container.addView(TextView(this).apply { text = "通信密钥:"; setPadding(0, 16, 0, 4) })
@@ -261,6 +338,43 @@ class MainActivity : AppCompatActivity() {
 
         scroll.addView(container)
         return scroll
+    }
+
+    private fun appAction(block: suspend () -> Unit) {
+        if (!reviewButton.isEnabled) return
+        reviewButton.isEnabled = false
+        restoreButton.isEnabled = false
+        lifecycleScope.launch {
+            try { block() }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                showAppResult(if (e is IllegalStateException) e.message ?: "请求失败" else "操作失败，请检查本机权限和网络")
+            } finally {
+                reviewButton.isEnabled = true
+                restoreButton.isEnabled = true
+            }
+        }
+    }
+
+    private fun showAppResult(message: String) {
+        if (!isFinishing && !isDestroyed)
+            AlertDialog.Builder(this).setTitle("应用管理").setMessage(message).setPositiveButton("知道了", null).show()
+    }
+
+    private fun reviewApps() = appAction {
+        val review = management.review()
+        val task = review.task
+        if (task == null) showAppResult("已同步应用状态，暂无待确认的请求。")
+        else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            val action = if (task.suspendApps) "禁用" else "恢复"
+            val explanation = if (task.suspendApps) "暂停后将无法启动这些应用或接收其通知，应用数据会保留。" else "恢复后可再次启动这些应用。"
+            AlertDialog.Builder(this).setTitle("管理员请求$action ${task.packages.size} 个应用")
+                .setMessage("$explanation\n\n${review.labels}")
+                .setNeutralButton("稍后", null)
+                .setNegativeButton("拒绝") { _, _ -> appAction { showAppResult(management.respond(task, false)) } }
+                .setPositiveButton("确认$action") { _, _ -> appAction { showAppResult(management.respond(task, true)) } }
+                .show()
+        }
     }
 
     private fun bindEscapeVersionClicks() {
