@@ -71,6 +71,7 @@ class TrackerService : Service() {
             this, unlockReceiver, IntentFilter(Intent.ACTION_USER_UNLOCKED), ContextCompat.RECEIVER_NOT_EXPORTED
         )
         started = true
+        SyncHealth(this).serviceEvent("服务已创建")
         try {
             guardConfig.applyDeviceOwnerPolicies()
         } catch (e: RuntimeException) {
@@ -106,7 +107,10 @@ class TrackerService : Service() {
         SyncHealth.running = false
         loopJob?.cancel()
         serviceScope.cancel()
-        if (started) unregisterReceiver(unlockReceiver)
+        if (started) {
+            SyncHealth(this).serviceEvent("服务已停止")
+            unregisterReceiver(unlockReceiver)
+        }
         super.onDestroy()
     }
 
@@ -321,10 +325,11 @@ class TrackerService : Service() {
         fun start(context: Context, wake: Boolean = false, refreshInventory: Boolean = false): Boolean {
             if (context !is Activity && Build.VERSION.SDK_INT >= 28 &&
                 context.getSystemService(ActivityManager::class.java).isBackgroundRestricted) {
+                SyncHealth(context).serviceEvent("系统限制后台启动")
                 return false
             }
             if (!SyncHealth.hasLocation(context)) {
-                SyncHealth(context).failure("缺少定位权限，服务未启动")
+                SyncHealth(context).serviceEvent("缺少定位权限，服务未启动")
                 return false
             }
             val intent = Intent(context, TrackerService::class.java)

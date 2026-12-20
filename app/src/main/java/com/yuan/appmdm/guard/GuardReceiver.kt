@@ -13,6 +13,7 @@ class GuardReceiver : BroadcastReceiver() {
             "${context.packageName}.ACTION_INSTALL_RESULT" -> return
 
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_LOCKED_BOOT_COMPLETED -> {
+                SyncHealth(context).bootReceived(locked = intent.action == Intent.ACTION_LOCKED_BOOT_COMPLETED)
                 val config = GuardConfig(context)
                 config.applyDeviceOwnerPolicies()
                 config.applyLauncherIconVisibility(config.showIcon)

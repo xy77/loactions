@@ -46,6 +46,7 @@ class ConsoleActivity : AppCompatActivity() {
     private val management by lazy { AppManagement(applicationContext) }
     private val health by lazy { SyncHealth(applicationContext) }
     private var statusJob: Job? = null
+    private lateinit var beforeConsole: String
     private lateinit var tvVersion: TextView
     private lateinit var tapHint: TextView
     private var tapHintJob: Job? = null
@@ -83,6 +84,7 @@ class ConsoleActivity : AppCompatActivity() {
             return
         }
         guardConfig = GuardConfig(this)
+        beforeConsole = health.beforeConsole()
         val root = buildUi()
         tapHint = TextView(this).apply {
             setTextColor(Color.WHITE)
@@ -139,7 +141,7 @@ class ConsoleActivity : AppCompatActivity() {
             val exit = withContext(Dispatchers.IO) { health.previousExit() }
             while (true) {
                 val summary = withContext(Dispatchers.IO) { health.summary() }
-                diagnostics.text = listOf(summary, exit).joinToString("\n")
+                diagnostics.text = listOf(beforeConsole, summary, exit).joinToString("\n")
                 val hint = if (management.pending) "有待确认请求" else if (management.enabled) "已开启应用管理" else "未开启应用管理"
                 appStatus.text = getString(R.string.app_management_status, management.managedCount, hint)
                 delay(3000)
@@ -288,7 +290,9 @@ class ConsoleActivity : AppCompatActivity() {
             setPadding(0, 10, 0, 12)
         }
         container.addView(caption("同步诊断 · 仅保存在本机"))
-        diagnostics = caption("正在读取…")
+        diagnostics = caption("正在读取…").apply {
+            setTextIsSelectable(true)
+        }
         container.addView(diagnostics)
         container.addView(Button(this).apply {
             text = "重新尝试同步"
