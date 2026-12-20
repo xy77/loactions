@@ -22,6 +22,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 
     <application
+        android:name=".YuanApplication"
         android:allowBackup="false"
         android:icon="@drawable/ic_yuan_launcher"
         android:label="@string/app_name"
@@ -30,9 +31,15 @@
         android:usesCleartextTraffic="true">
 
         <activity
+            android:name=".ConsoleActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop">
+            android:theme="@style/Theme.YuanEntry"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize"
+            android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

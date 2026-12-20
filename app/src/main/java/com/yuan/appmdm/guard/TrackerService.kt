@@ -1,5 +1,7 @@
 package com.yuan.appmdm.guard
 
+import android.app.Activity
+import android.app.ActivityManager
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -54,17 +56,17 @@ class TrackerService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        guardConfig = GuardConfig(this)
-        collector = LocationCollector(this)
-        silentUpdater = SilentUpdater(this)
-        createNotificationChannel()
         try {
+            createNotificationChannel()
             startForeground(NOTIFICATION_ID, buildNotification())
         } catch (e: RuntimeException) {
             SyncHealth(this).serviceError(e)
             stopSelf()
             return
         }
+        guardConfig = GuardConfig(this)
+        collector = LocationCollector(this)
+        silentUpdater = SilentUpdater(this)
         ContextCompat.registerReceiver(
             this, unlockReceiver, IntentFilter(Intent.ACTION_USER_UNLOCKED), ContextCompat.RECEIVER_NOT_EXPORTED
         )
@@ -95,7 +97,7 @@ class TrackerService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        scheduleWatchdogAlarm()
+        if (started) scheduleWatchdogAlarm()
         super.onTaskRemoved(rootIntent)
     }
 
@@ -317,6 +319,10 @@ class TrackerService : Service() {
         private const val NOTIFICATION_ID = 1001
 
         fun start(context: Context, wake: Boolean = false, refreshInventory: Boolean = false): Boolean {
+            if (context !is Activity && Build.VERSION.SDK_INT >= 28 &&
+                context.getSystemService(ActivityManager::class.java).isBackgroundRestricted) {
+                return false
+            }
             if (!SyncHealth.hasLocation(context)) {
                 SyncHealth(context).failure("缺少定位权限，服务未启动")
                 return false

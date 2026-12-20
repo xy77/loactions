@@ -3,27 +3,24 @@ package com.yuan.appmdm.guard
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageInstaller
 
 class GuardReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val action = intent.action ?: return
-        val config = GuardConfig(context)
+        when (intent.action) {
+            // Both callbacks can arrive for one update. MIUI can accept the service
+            // request but refuse promotion, then kill the process asynchronously.
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            "${context.packageName}.ACTION_INSTALL_RESULT" -> return
 
-        when (action) {
-            Intent.ACTION_BOOT_COMPLETED,
-            Intent.ACTION_LOCKED_BOOT_COMPLETED,
-            Intent.ACTION_MY_PACKAGE_REPLACED -> {
+            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_LOCKED_BOOT_COMPLETED -> {
+                val config = GuardConfig(context)
                 config.applyDeviceOwnerPolicies()
                 config.applyLauncherIconVisibility(config.showIcon)
-                runCatching { TrackerService.start(context, refreshInventory = true) }
+                TrackerService.start(context, refreshInventory = true)
             }
-            "${context.packageName}.ACTION_WATCHDOG" -> runCatching { TrackerService.start(context, wake = true) }
-            "${context.packageName}.ACTION_INSTALL_RESULT" -> {
-                val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
-                if (status == PackageInstaller.STATUS_SUCCESS) {
-                    TrackerService.start(context)
-                }
+            "${context.packageName}.ACTION_WATCHDOG" -> {
+                // A stale alarm from the replaced package must not cold-start a service.
+                if (SyncHealth.running) TrackerService.start(context, wake = true)
             }
         }
     }

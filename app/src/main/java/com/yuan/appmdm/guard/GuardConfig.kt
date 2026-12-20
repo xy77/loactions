@@ -115,8 +115,10 @@ class GuardConfig(private val context: Context) {
         get() = prefs.getString("last_location_summary", "尚未上报").orEmpty()
         set(value) = prefs.edit().putString("last_location_summary", value).apply()
 
-    fun isDeviceOwner(): Boolean {
-        return dpm.isDeviceOwnerApp(context.packageName)
+    fun isDeviceOwner(): Boolean = try {
+        dpm.isDeviceOwnerApp(context.packageName)
+    } catch (_: RuntimeException) {
+        false
     }
 
     fun applyDeviceOwnerPolicies() {

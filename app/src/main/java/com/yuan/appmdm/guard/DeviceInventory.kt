@@ -11,11 +11,13 @@ import org.json.JSONObject
 import java.util.Calendar
 
 class DeviceInventory(private val context: Context) {
-    fun hasUsageAccess(): Boolean {
+    fun hasUsageAccess(): Boolean = try {
         val appOps = context.getSystemService(AppOpsManager::class.java)
-        return appOps.checkOpNoThrow(
+        appOps.checkOpNoThrow(
             AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName
         ) == AppOpsManager.MODE_ALLOWED
+    } catch (_: RuntimeException) {
+        false
     }
 
     @Suppress("DEPRECATION")

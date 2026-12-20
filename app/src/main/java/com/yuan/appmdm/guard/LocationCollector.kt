@@ -163,11 +163,15 @@ class LocationCollector(private val context: Context) {
         if (config.deviceSecret.isBlank() || (action == "device_screen" && !base.isHttps))
             return fail("请检查密钥或 HTTPS 地址")
         payload.put("device_id", config.deviceId)
-        val request = Request.Builder()
-            .url(builder.build())
-            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .addHeader("X-Device-Secret", config.deviceSecret)
-            .build()
+        val request = try {
+            Request.Builder()
+                .url(builder.build())
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .addHeader("X-Device-Secret", config.deviceSecret)
+                .build()
+        } catch (_: IllegalArgumentException) {
+            return fail("接口地址或密钥格式无效")
+        }
         return suspendCancellableCoroutine { continuation ->
             val call = httpClient.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }

@@ -40,11 +40,17 @@ class SyncHealth(private val context: Context) {
     private fun time(t: Long) = if (t == 0L) "暂无" else
         SimpleDateFormat("MM-dd HH:mm:ss", Locale.ROOT).format(Date(t))
 
-    fun summary(): String = buildString {
+    fun summary(): String = try {
+        readSummary()
+    } catch (e: RuntimeException) {
+        "系统状态暂不可用 · ${e.javaClass.simpleName}"
+    }
+
+    private fun readSummary(): String = buildString {
         val power = context.getSystemService(PowerManager::class.java)
         val net = context.getSystemService(ConnectivityManager::class.java)
         val am = context.getSystemService(ActivityManager::class.java)
-        val validated = net.getNetworkCapabilities(net.activeNetwork)
+        val validated = net.activeNetwork?.let { net.getNetworkCapabilities(it) }
             ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
         val restricted = Build.VERSION.SDK_INT >= 28 && am.isBackgroundRestricted
         val notifications = context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
@@ -66,20 +72,27 @@ class SyncHealth(private val context: Context) {
     }
 
     fun previousExit(): String {
-        if (Build.VERSION.SDK_INT < 30) return "系统不提供进程退出记录"
+        val crash = CrashDetails.read(context)
+        val lastCrash = crash?.let {
+            "本机异常 · v${it.optString("version")} · ${time(it.optLong("at"))}\n" +
+                "${it.optString("type")}\n${it.optString("frames")}".trimEnd()
+        }
+        if (Build.VERSION.SDK_INT < 30) return lastCrash ?: "系统不提供进程退出记录"
         val item = runCatching {
             context.getSystemService(ActivityManager::class.java)
                 .getHistoricalProcessExitReasons(context.packageName, 0, 1).firstOrNull()
-        }.getOrNull() ?: return "暂无进程退出记录"
+        }.getOrNull() ?: return lastCrash ?: "暂无进程退出记录"
         val reason = when (item.reason) {
             ApplicationExitInfo.REASON_ANR -> "无响应"
-            ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE -> "崩溃"
+            ApplicationExitInfo.REASON_CRASH -> "Java / Kotlin 崩溃"
+            ApplicationExitInfo.REASON_CRASH_NATIVE -> "原生崩溃 · 信号 ${item.status}"
             ApplicationExitInfo.REASON_LOW_MEMORY -> "内存不足"
             ApplicationExitInfo.REASON_USER_REQUESTED -> "用户操作"
             ApplicationExitInfo.REASON_PERMISSION_CHANGE -> "权限变化"
             else -> "系统原因码 ${item.reason}"
         }
-        return "上次进程退出：${time(item.timestamp)} · $reason"
+        val exit = "上次进程退出：${time(item.timestamp)} · $reason"
+        return listOfNotNull(exit, lastCrash).joinToString("\n")
     }
 
     companion object {

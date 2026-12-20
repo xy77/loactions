@@ -4,4 +4,9 @@
         <item name="colorPrimaryDark">#0958D9</item>
         <item name="colorAccent">#1677FF</item>
     </style>
+    <style name="Theme.YuanEntry" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="android:windowBackground">#FFFFFF</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="colorAccent">#1677FF</item>
+    </style>
 </resources>
