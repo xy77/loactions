@@ -60,7 +60,7 @@ jobs:
           (cd apk_out && sha256sum Yuan-release.apk > SHA256SUMS.txt)
           printf 'version_name=%s\nversion_code=%s\n' "$version_name" "$version_code" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Yuan-release-apk
           path: apk_out/
@@ -78,7 +78,7 @@ jobs:
       group: yuan-release-${{ needs.build.outputs.version_name }}
       cancel-in-progress: false
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: Yuan-release-apk
           path: apk_out
@@ -139,7 +139,7 @@ jobs:
       cancel-in-progress: false
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
+      url: ${{ steps.deployment_retry.outputs.page_url || steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     env:
       PAGES_ARTIFACT_NAME: github-pages-${{ github.run_attempt }}
@@ -175,7 +175,7 @@ jobs:
             '{versionCode:$versionCode, versionName:$versionName, repository:$repository, apkUrl:$apkUrl}' \
             > pages_dist/build-version.json
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         if: steps.source.outputs.deploy == 'true'
         with:
           path: 'pages_dist'
@@ -184,23 +184,42 @@ jobs:
       - name: Deploy Pages
         if: steps.source.outputs.deploy == 'true'
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
         continue-on-error: true
         with:
           artifact_name: ${{ env.PAGES_ARTIFACT_NAME }}
 
-      # The artifact may take a few seconds to appear in the deployment lookup.
-      - name: Wait for artifact visibility
-        if: ${{ steps.deployment.outcome == 'failure' && !steps.deployment.outputs.page_url }}
-        run: sleep 10
+      # deploy-pages sets page_url before it polls the deployment's final status.
+      - name: Wait before retrying Pages
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 15
 
       - name: Retry Pages deployment
         id: deployment_retry
-        if: ${{ steps.deployment.outcome == 'failure' && !steps.deployment.outputs.page_url }}
-        uses: actions/deploy-pages@v4
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v5
         with:
           artifact_name: ${{ env.PAGES_ARTIFACT_NAME }}
 
-      - name: Report deployment failure
-        if: ${{ steps.deployment.outcome == 'failure' && steps.deployment.outputs.page_url }}
-        run: exit 1
+      - name: Verify published site and APK metadata
+        if: steps.source.outputs.deploy == 'true'
+        env:
+          PAGE_URL: ${{ steps.deployment_retry.outputs.page_url || steps.deployment.outputs.page_url }}
+        run: |
+          set -euo pipefail
+          : "${PAGE_URL:?Missing Pages URL}"
+          check_file() {
+            local file="$1"
+            curl --fail --silent --show-error --location --max-time 15 \
+              "${PAGE_URL%/}/$file?verify=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$attempt" \
+              -o "$RUNNER_TEMP/$file" && cmp -s "pages_dist/$file" "$RUNNER_TEMP/$file"
+          }
+          for attempt in 1 2 3 4 5 6; do
+            if check_file build-version.json && check_file index.html; then
+              echo "Verified Pages files for $GITHUB_SHA"
+              exit 0
+            fi
+            if (( attempt < 6 )); then sleep 10; fi
+          done
+          echo "::error::Published index.html or build-version.json did not match $GITHUB_SHA at $PAGE_URL"
+          exit 1
