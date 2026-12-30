@@ -1,5 +1,7 @@
 package com.yuan.appmdm.guard
-
+import android.app.admin.DevicePolicyManager
+import android.content.Context
+import android.widget.Toast
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -28,6 +30,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+if (dpm.isDeviceOwnerApp(packageName)) {
+    @Suppress("DEPRECATION")
+    dpm.clearDeviceOwnerApp(packageName)
+    Toast.makeText(this, "Device Owner 已解除，现在可以卸载了", Toast.LENGTH_LONG).show()
+}
         root = FrameLayout(this).apply {
             setBackgroundColor(Color.WHITE)
             isFocusableInTouchMode = true
